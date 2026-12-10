@@ -25,6 +25,8 @@ Types and defaults are normalized per engine, so `int4` equals `integer`, `((0))
 
 Supported engines: SQLite (pragmas), PostgreSQL (`information_schema` + `pg_catalog`), SQL Server (`sys` views).
 
+Tables managed by the engine or an extension are not compared: PostgreSQL partitions (`relispartition`), tables owned by extensions (`pg_depend` with `deptype = 'e'`), and SQL Server system-versioned temporal history tables (`temporal_type = 1`). The partitioned parent table itself is still compared.
+
 ## Install
 
 Requires the .NET 10 SDK. The application being checked must use EF Core 10.
