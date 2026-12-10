@@ -25,10 +25,98 @@ public sealed class CatalogDump
 
     public List<CatalogIndex> Indexes { get; set; } = [];
 
-    public static CatalogDump FromJson(string json) =>
-        JsonSerializer.Deserialize<CatalogDump>(json, _json) ?? throw new FormatException("Catalog dump is empty.");
+    /// <summary>
+    /// Parses and validates a dump. Missing or <c>null</c> collections become empty lists, and a null
+    /// <c>schema</c> becomes an empty string.
+    /// </summary>
+    /// <exception cref="FormatException">The JSON is malformed, empty, or has a missing or invalid field.</exception>
+    public static CatalogDump FromJson(string json)
+    {
+        CatalogDump? dump;
+        try
+        {
+            dump = JsonSerializer.Deserialize<CatalogDump>(json, _json);
+        }
+        catch (JsonException ex)
+        {
+            throw new FormatException($"Catalog dump is not valid JSON: {ex.Message}", ex);
+        }
+
+        if (dump is null)
+        {
+            throw new FormatException("Catalog dump is empty.");
+        }
+
+        dump.Validate();
+        return dump;
+    }
 
     public string ToJson() => JsonSerializer.Serialize(this, _json);
+
+    private void Validate()
+    {
+        Tables ??= [];
+        Columns ??= [];
+        Indexes ??= [];
+
+        if (!Enum.IsDefined(Dialect))
+        {
+            throw new FormatException($"Catalog dump: dialect {(int)Dialect} is not a known SQL dialect.");
+        }
+
+        for (var i = 0; i < Tables.Count; i++)
+        {
+            var table = Tables[i] ?? throw new FormatException($"Catalog dump: tables[{i}] is null.");
+            if (string.IsNullOrEmpty(table.Name))
+            {
+                throw new FormatException($"Catalog dump: tables[{i}] has no 'name'.");
+            }
+
+            Tables[i] = table with { Schema = table.Schema ?? string.Empty };
+        }
+
+        for (var i = 0; i < Columns.Count; i++)
+        {
+            var column = Columns[i] ?? throw new FormatException($"Catalog dump: columns[{i}] is null.");
+            if (string.IsNullOrEmpty(column.Table))
+            {
+                throw new FormatException($"Catalog dump: columns[{i}] has no 'table'.");
+            }
+
+            if (string.IsNullOrEmpty(column.Name))
+            {
+                throw new FormatException($"Catalog dump: columns[{i}] has no 'name'.");
+            }
+
+            if (string.IsNullOrEmpty(column.DataType))
+            {
+                throw new FormatException($"Catalog dump: columns[{i}] has no 'dataType'.");
+            }
+
+            Columns[i] = column with { Schema = column.Schema ?? string.Empty };
+        }
+
+        for (var i = 0; i < Indexes.Count; i++)
+        {
+            var index = Indexes[i] ?? throw new FormatException($"Catalog dump: indexes[{i}] is null.");
+            if (string.IsNullOrEmpty(index.Table))
+            {
+                throw new FormatException($"Catalog dump: indexes[{i}] has no 'table'.");
+            }
+
+            if (string.IsNullOrEmpty(index.Name))
+            {
+                throw new FormatException($"Catalog dump: indexes[{i}] has no 'name'.");
+            }
+
+            if (index.Columns is null)
+            {
+                throw new FormatException($"Catalog dump: indexes[{i}] has no 'columns'.");
+            }
+
+            Indexes[i] = index with { Schema = index.Schema ?? string.Empty };
+        }
+    }
 
     internal static string Text(object? value) => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
 
