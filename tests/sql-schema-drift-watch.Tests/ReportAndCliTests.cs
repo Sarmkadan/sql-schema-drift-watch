@@ -1,0 +1,118 @@
+using System.Text.Json;
+using SqlSchemaDriftWatch.Cli;
+
+namespace SqlSchemaDriftWatch.Tests;
+
+public class ReportAndCliTests
+{
+    private static DriftCheckResult Sample() => new(
+        SqlDialect.PostgreSql,
+        [
+            new DriftItem(DriftKind.ExtraIndex, DriftSeverity.Warning, "public.orders.ix_dba", "Index exists only in the database.", Actual: "(total)"),
+            new DriftItem(DriftKind.ColumnTypeMismatch, DriftSeverity.Error, "public.orders.total", "Type differs.", "numeric(18,2)", "numeric(12,2)"),
+        ],
+        [new DriftItem(DriftKind.ExtraTable, DriftSeverity.Warning, "public.dba_audit", "Extra table.")]);
+
+    [Fact]
+    public void Json_ContainsSummaryAndItems()
+    {
+        var writer = new StringWriter();
+        DriftReportWriter.WriteJson(Sample(), writer);
+
+        using var doc = JsonDocument.Parse(writer.ToString());
+        var root = doc.RootElement;
+        Assert.Equal(1, root.GetProperty("summary").GetProperty("errors").GetInt32());
+        Assert.Equal(1, root.GetProperty("summary").GetProperty("ignored").GetInt32());
+        Assert.Equal("numeric(12,2)", root.GetProperty("items")[1].GetProperty("actual").GetString());
+    }
+
+    [Fact]
+    public void Sarif_IsVersion210WithRulesAndLevels()
+    {
+        var writer = new StringWriter();
+        DriftReportWriter.WriteSarif(Sample(), writer);
+
+        using var doc = JsonDocument.Parse(writer.ToString());
+        var run = doc.RootElement.GetProperty("runs")[0];
+        Assert.Equal("2.1.0", doc.RootElement.GetProperty("version").GetString());
+        Assert.Equal(2, run.GetProperty("tool").GetProperty("driver").GetProperty("rules").GetArrayLength());
+        var results = run.GetProperty("results");
+        Assert.Equal("warning", results[0].GetProperty("level").GetString());
+        Assert.Equal("error", results[1].GetProperty("level").GetString());
+        var ruleIndex = results[1].GetProperty("ruleIndex").GetInt32();
+        Assert.Equal(results[1].GetProperty("ruleId").GetString(), run.GetProperty("tool").GetProperty("driver").GetProperty("rules")[ruleIndex].GetProperty("id").GetString());
+        Assert.Equal("public.orders.total", results[1].GetProperty("locations")[0].GetProperty("logicalLocations")[0].GetProperty("fullyQualifiedName").GetString());
+    }
+
+    [Fact]
+    public void Table_SortsErrorsFirstAndPrintsSummary()
+    {
+        var writer = new StringWriter();
+        DriftReportWriter.WriteTable(Sample(), writer);
+        var lines = writer.ToString().Split('\n');
+
+        Assert.StartsWith("SEVERITY", lines[0], StringComparison.Ordinal);
+        Assert.StartsWith("error", lines[2], StringComparison.Ordinal);
+        Assert.Contains("2 drift item(s): 1 error(s), 1 warning(s), 1 ignored.", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Table_EmptyResult_SaysClean()
+    {
+        var writer = new StringWriter();
+        DriftReportWriter.WriteTable(new DriftCheckResult(SqlDialect.Sqlite, [], []), writer);
+
+        Assert.Equal("No schema drift found (0 ignored).", writer.ToString().Trim());
+    }
+
+    [Fact]
+    public void CliArguments_ParsesBothOptionStyles()
+    {
+        var args = CliArguments.Parse(["check", "--assembly", "App.dll", "--context=AppDb", "--fail-on", "warning"]);
+
+        Assert.Equal("check", args.Command);
+        Assert.Equal("App.dll", args.Require("assembly"));
+        Assert.Equal("AppDb", args.Get("context"));
+        Assert.Null(args.Get("connection"));
+        Assert.Throws<FormatException>(() => args.Require("ignore"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("deploy")]
+    [InlineData("check --assembly")]
+    [InlineData("check --bogus 1")]
+    [InlineData("check stray")]
+    public void CliArguments_RejectsInvalidInput(string commandLine)
+    {
+        var input = commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Throws<FormatException>(() => CliArguments.Parse(input));
+    }
+
+    [Fact]
+    public async Task Main_UsageError_ReturnsExitCode2()
+    {
+        var error = Console.Error;
+        Console.SetError(TextWriter.Null);
+        try
+        {
+            Assert.Equal(2, await Program.Main(["check", "--format", "xml", "--assembly", "missing.dll", "--context", "X"]));
+            Assert.Equal(2, await Program.Main(["check", "--assembly", "/nonexistent/App.dll", "--context", "X"]));
+        }
+        finally
+        {
+            Console.SetError(error);
+        }
+    }
+
+    [Fact]
+    public void FindContextType_ResolvesShortAndFullNames()
+    {
+        var assembly = typeof(ShopDb).Assembly;
+
+        Assert.Equal(typeof(ShopDb), ContextLoader.FindContextType(assembly, "ShopDb"));
+        Assert.Equal(typeof(ShopDb), ContextLoader.FindContextType(assembly, "SqlSchemaDriftWatch.Tests.ShopDb"));
+        var ex = Assert.Throws<InvalidOperationException>(() => ContextLoader.FindContextType(assembly, "Nope"));
+        Assert.Contains("SqlSchemaDriftWatch.Tests.ShopDb", ex.Message, StringComparison.Ordinal);
+    }
+}

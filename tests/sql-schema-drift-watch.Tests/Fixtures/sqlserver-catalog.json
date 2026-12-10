@@ -1,0 +1,27 @@
+{
+  "dialect": "SqlServer",
+  "tables": [
+    { "schema": "dbo", "name": "Customers" },
+    { "schema": "dbo", "name": "Orders" },
+    { "schema": "sales", "name": "Invoices" }
+  ],
+  "columns": [
+    { "schema": "dbo", "table": "Customers", "name": "Id", "dataType": "int", "isNullable": false, "isIdentity": true, "maxLength": 4, "precision": 10, "scale": 0 },
+    { "schema": "dbo", "table": "Customers", "name": "Email", "dataType": "nvarchar", "isNullable": false, "maxLength": 400, "precision": 0, "scale": 0 },
+    { "schema": "dbo", "table": "Customers", "name": "Bio", "dataType": "nvarchar", "isNullable": true, "maxLength": -1, "precision": 0, "scale": 0 },
+    { "schema": "dbo", "table": "Customers", "name": "IsActive", "dataType": "bit", "isNullable": false, "default": "((1))", "maxLength": 1, "precision": 1, "scale": 0 },
+    { "schema": "dbo", "table": "Customers", "name": "CreatedAt", "dataType": "datetime2", "isNullable": false, "default": "(getutcdate())", "maxLength": 8, "precision": 27, "scale": 7 },
+    { "schema": "dbo", "table": "Orders", "name": "Id", "dataType": "int", "isNullable": false, "isIdentity": true, "maxLength": 4, "precision": 10, "scale": 0 },
+    { "schema": "dbo", "table": "Orders", "name": "CustomerId", "dataType": "int", "isNullable": false, "maxLength": 4, "precision": 10, "scale": 0 },
+    { "schema": "dbo", "table": "Orders", "name": "Total", "dataType": "decimal", "isNullable": false, "maxLength": 9, "precision": 18, "scale": 4 },
+    { "schema": "dbo", "table": "Orders", "name": "Code", "dataType": "varchar", "isNullable": false, "maxLength": 20, "precision": 0, "scale": 0 },
+    { "schema": "dbo", "table": "Orders", "name": "ShippedAt", "dataType": "datetime2", "isNullable": true, "maxLength": 6, "precision": 19, "scale": 0 },
+    { "schema": "sales", "table": "Invoices", "name": "Id", "dataType": "uniqueidentifier", "isNullable": false, "maxLength": 16, "precision": 0, "scale": 0 }
+  ],
+  "indexes": [
+    { "schema": "dbo", "table": "Customers", "name": "PK_Customers", "isUnique": true, "isPrimary": true, "columns": [ "Id" ] },
+    { "schema": "dbo", "table": "Customers", "name": "IX_Customers_Email", "isUnique": true, "isPrimary": false, "columns": [ "Email" ] },
+    { "schema": "dbo", "table": "Orders", "name": "PK_Orders", "isUnique": true, "isPrimary": true, "columns": [ "Id" ] },
+    { "schema": "dbo", "table": "Orders", "name": "IX_Orders_CustomerId", "isUnique": false, "isPrimary": false, "columns": [ "CustomerId" ] }
+  ]
+}

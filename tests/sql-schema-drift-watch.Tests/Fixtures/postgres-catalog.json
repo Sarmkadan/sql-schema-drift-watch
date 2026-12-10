@@ -1,0 +1,30 @@
+{
+  "dialect": "PostgreSql",
+  "tables": [
+    { "schema": "public", "name": "__EFMigrationsHistory" },
+    { "schema": "public", "name": "customers" },
+    { "schema": "public", "name": "orders" },
+    { "schema": "public", "name": "orders_hotfix_copy" }
+  ],
+  "columns": [
+    { "schema": "public", "table": "__EFMigrationsHistory", "name": "MigrationId", "dataType": "character varying(150)", "isNullable": false },
+    { "schema": "public", "table": "__EFMigrationsHistory", "name": "ProductVersion", "dataType": "character varying(32)", "isNullable": false },
+    { "schema": "public", "table": "customers", "name": "id", "dataType": "integer", "isNullable": false, "isIdentity": true },
+    { "schema": "public", "table": "customers", "name": "email", "dataType": "character varying(200)", "isNullable": false },
+    { "schema": "public", "table": "customers", "name": "status", "dataType": "text", "isNullable": false, "default": "'active'::text" },
+    { "schema": "public", "table": "customers", "name": "created_at", "dataType": "timestamp with time zone", "isNullable": false, "default": "now()" },
+    { "schema": "public", "table": "orders", "name": "id", "dataType": "integer", "isNullable": false, "default": "nextval('orders_id_seq'::regclass)" },
+    { "schema": "public", "table": "orders", "name": "customer_id", "dataType": "integer", "isNullable": false },
+    { "schema": "public", "table": "orders", "name": "total", "dataType": "numeric(12,2)", "isNullable": false },
+    { "schema": "public", "table": "orders", "name": "note", "dataType": "character varying(500)", "isNullable": true },
+    { "schema": "public", "table": "orders_hotfix_copy", "name": "id", "dataType": "integer", "isNullable": true }
+  ],
+  "indexes": [
+    { "schema": "public", "table": "__EFMigrationsHistory", "name": "PK___EFMigrationsHistory", "isUnique": true, "isPrimary": true, "columns": [ "MigrationId" ] },
+    { "schema": "public", "table": "customers", "name": "pk_customers", "isUnique": true, "isPrimary": true, "columns": [ "id" ] },
+    { "schema": "public", "table": "customers", "name": "ix_customers_email", "isUnique": true, "isPrimary": false, "columns": [ "email" ] },
+    { "schema": "public", "table": "orders", "name": "pk_orders", "isUnique": true, "isPrimary": true, "columns": [ "id" ] },
+    { "schema": "public", "table": "orders", "name": "ix_orders_customer_id", "isUnique": false, "isPrimary": false, "columns": [ "customer_id" ] },
+    { "schema": "public", "table": "orders", "name": "ix_dba_orders_total", "isUnique": false, "isPrimary": false, "columns": [ "total", "customer_id" ] }
+  ]
+}
