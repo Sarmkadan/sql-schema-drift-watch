@@ -4,6 +4,8 @@ public sealed class AdoptMigrationWriterTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "schema-drift-adopt-" + Guid.NewGuid().ToString("N"));
 
+    private static readonly char[] LineBreaks = ['\n', '\r', '\u0085', '\u2028', '\u2029'];
+
     [Fact]
     public void Write_ProducesEmptyMigrationAndSnapshotOfCurrentModel()
     {
@@ -139,6 +141,42 @@ public sealed class AdoptMigrationWriterTests : IDisposable
         var files = Directory.GetFiles(_dir);
         Assert.Equal(3, files.Length);
         Assert.DoesNotContain(files, f => f.EndsWith(".tmp", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Write_HeaderNeutralizesLineBreaksFromDatabaseNames()
+    {
+        using var db = ShopDatabase.Create();
+        var adopted = new[]
+        {
+            new DriftItem(DriftKind.ExtraIndex, DriftSeverity.Warning, "Orders.IX\nSystem.IO.File.Delete(\"x\");", "m", Actual: "(a)\r\n#error injected"),
+            new DriftItem(DriftKind.ExtraColumn, DriftSeverity.Warning, "Orders. \u0085Note", "m", Actual: "'a'\u2028b\u2029c"),
+        };
+
+        var result = AdoptMigrationWriter.Write(db.Context, "AdoptNeutral", _dir, adopted);
+
+        var migration = File.ReadAllText(result.MigrationFile);
+        var headerLines = migration
+            .Split(LineBreaks)
+            .TakeWhile(line => !line.StartsWith("using ", StringComparison.Ordinal))
+            .Where(line => line.Length > 0)
+            .ToList();
+        Assert.NotEmpty(headerLines);
+        Assert.All(headerLines, line => Assert.StartsWith("//", line, StringComparison.Ordinal));
+        Assert.Contains(headerLines, line => line.Contains("System.IO.File.Delete", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Write_HeaderTruncatesLongValues()
+    {
+        using var db = ShopDatabase.Create();
+        var adopted = new[] { new DriftItem(DriftKind.DefaultValueMismatch, DriftSeverity.Warning, "Customers.IsActive", "m", Actual: new string('x', 5000)) };
+
+        var result = AdoptMigrationWriter.Write(db.Context, "AdoptLong", _dir, adopted);
+
+        var line = File.ReadAllLines(result.MigrationFile).Single(l => l.StartsWith("//   DefaultValueMismatch", StringComparison.Ordinal));
+        Assert.True(line.Length < 450, $"header line is {line.Length} characters");
+        Assert.EndsWith("...", line, StringComparison.Ordinal);
     }
 
     public void Dispose()

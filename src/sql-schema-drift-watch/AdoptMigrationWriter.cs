@@ -178,6 +178,8 @@ public static class AdoptMigrationWriter
         return services.BuildServiceProvider();
     }
 
+    private const int HeaderValueMaxLength = 200;
+
     private static string Header(IReadOnlyList<DriftItem> adopted)
     {
         var sb = new StringBuilder();
@@ -189,10 +191,10 @@ public static class AdoptMigrationWriter
 
         foreach (var item in adopted)
         {
-            sb.Append("//   ").Append(item.Kind).Append(' ').Append(item.ObjectPath);
+            sb.Append("//   ").Append(item.Kind).Append(' ').Append(Sanitize(item.ObjectPath));
             if (item.Actual is not null)
             {
-                sb.Append(" = ").Append(item.Actual);
+                sb.Append(" = ").Append(Sanitize(item.Actual));
             }
 
             sb.AppendLine();
@@ -200,5 +202,36 @@ public static class AdoptMigrationWriter
 
         sb.AppendLine();
         return sb.ToString();
+    }
+
+    // Names and default expressions come from the live database and may contain line terminators, which would
+    // end the // comment and turn the rest into C# source. Control characters and U+2028/U+2029 become spaces,
+    // runs of spaces collapse to one, and long values are cut to HeaderValueMaxLength characters plus "...".
+    private static string Sanitize(string value)
+    {
+        var sb = new StringBuilder(value.Length);
+        var previousWasSpace = false;
+        foreach (var c in value)
+        {
+            var replaced = (char.IsControl(c) || c is '\u2028' or '\u2029') ? ' ' : c;
+            if (replaced == ' ')
+            {
+                if (previousWasSpace)
+                {
+                    continue;
+                }
+
+                previousWasSpace = true;
+            }
+            else
+            {
+                previousWasSpace = false;
+            }
+
+            sb.Append(replaced);
+        }
+
+        var text = sb.ToString();
+        return text.Length <= HeaderValueMaxLength ? text : text[..HeaderValueMaxLength] + "...";
     }
 }
