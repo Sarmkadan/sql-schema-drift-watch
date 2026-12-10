@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 
 namespace SqlSchemaDriftWatch.Cli;
@@ -53,6 +54,17 @@ public static class Program
         try
         {
             return parsed.Command == "adopt" ? await AdoptAsync(parsed) : await CheckAsync(parsed);
+        }
+        catch (ReflectionTypeLoadException ex)
+        {
+            var messages = ex.LoaderExceptions.OfType<Exception>().Select(e => e.Message).Distinct(StringComparer.Ordinal);
+            await Console.Error.WriteLineAsync("schema-drift: the app assembly could not load some of its types:");
+            foreach (var message in messages)
+            {
+                await Console.Error.WriteLineAsync($"  - {message}");
+            }
+
+            return DriftOutcome.UsageError;
         }
         catch (Exception ex) when (ex is FormatException or InvalidOperationException or NotSupportedException or IOException or System.Data.Common.DbException)
         {

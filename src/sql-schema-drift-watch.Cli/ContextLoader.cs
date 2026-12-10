@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.Loader;
 using Microsoft.EntityFrameworkCore;
@@ -11,10 +12,18 @@ namespace SqlSchemaDriftWatch.Cli;
 /// </summary>
 public static class ContextLoader
 {
+    private const string EntityFrameworkCoreAssembly = "Microsoft.EntityFrameworkCore";
+
     public static DbContext Create(string assemblyPath, string contextName, string? startupAssemblyPath, string? connectionString)
     {
-        var assembly = Load(assemblyPath);
-        var startup = startupAssemblyPath is null ? assembly : Load(startupAssemblyPath);
+        var mainPath = RequireFullPath(assemblyPath);
+        var startupPath = startupAssemblyPath is null ? null : RequireFullPath(startupAssemblyPath);
+
+        var loadContext = new AppLoadContext(mainPath, startupPath);
+        var assembly = loadContext.LoadFromAssemblyPath(mainPath);
+        var startup = startupPath is null || startupPath == mainPath ? assembly : loadContext.LoadFromAssemblyPath(startupPath);
+        CheckEntityFrameworkVersion(loadContext);
+
         var contextType = FindContextType(assembly, contextName);
 
         var context = (DbContext)DbContextActivator.CreateInstance(contextType, startup, reportHandler: null, args: []);
@@ -30,6 +39,7 @@ public static class ContextLoader
     {
         ArgumentNullException.ThrowIfNull(assembly);
         Type?[] types;
+        ReflectionTypeLoadException? loadFailure = null;
         try
         {
             types = assembly.GetTypes();
@@ -37,6 +47,7 @@ public static class ContextLoader
         catch (ReflectionTypeLoadException ex)
         {
             types = ex.Types;
+            loadFailure = ex;
         }
 
         var candidates = types
@@ -51,11 +62,17 @@ public static class ContextLoader
             return match;
         }
 
+        // A partially loaded assembly can hide the context; report the loader failures instead of a misleading "not found".
+        if (loadFailure is not null)
+        {
+            throw loadFailure;
+        }
+
         var available = candidates.Count == 0 ? "none" : string.Join(", ", candidates.Select(t => t.FullName));
         throw new InvalidOperationException($"DbContext '{contextName}' not found in {assembly.GetName().Name}. Available: {available}.");
     }
 
-    private static Assembly Load(string path)
+    private static string RequireFullPath(string path)
     {
         var fullPath = Path.GetFullPath(path);
         if (!File.Exists(fullPath))
@@ -63,12 +80,108 @@ public static class ContextLoader
             throw new FileNotFoundException($"Assembly not found: {fullPath}", fullPath);
         }
 
-        var resolver = new AssemblyDependencyResolver(fullPath);
-        AssemblyLoadContext.Default.Resolving += (context, name) =>
+        return fullPath;
+    }
+
+    /// <summary>
+    /// EF Core types must be one copy per process, so the tool's copy is shared with the app. A different major
+    /// version cannot work with that copy and is rejected; a different patch is allowed with a warning.
+    /// </summary>
+    private static void CheckEntityFrameworkVersion(AppLoadContext loadContext)
+    {
+        var appPath = loadContext.ResolveAssemblyPath(EntityFrameworkCoreAssembly);
+        if (appPath is null)
         {
-            var resolved = resolver.ResolveAssemblyToPath(name);
-            return resolved is null ? null : context.LoadFromAssemblyPath(resolved);
-        };
-        return AssemblyLoadContext.Default.LoadFromAssemblyPath(fullPath);
+            return;
+        }
+
+        var toolPath = typeof(DbContext).Assembly.Location;
+        var appVersionText = ProductVersion(appPath);
+        var toolVersionText = ProductVersion(toolPath);
+        if (!Version.TryParse(appVersionText, out var appVersion) || !Version.TryParse(toolVersionText, out var toolVersion))
+        {
+            return;
+        }
+
+        if (appVersion.Major != toolVersion.Major)
+        {
+            throw new InvalidOperationException(
+                $"EF Core major version mismatch: the app uses EF Core {appVersionText} but schema-drift runs with EF Core {toolVersionText}. " +
+                $"Use a schema-drift build for EF Core {appVersion.Major}.x.");
+        }
+
+        if (appVersion != toolVersion)
+        {
+            Console.Error.WriteLine($"schema-drift: warning: the app uses EF Core {appVersionText}, schema-drift runs with {toolVersionText}; the tool's copy is used.");
+        }
+    }
+
+    private static string ProductVersion(string path)
+    {
+        var informational = FileVersionInfo.GetVersionInfo(path).ProductVersion ?? string.Empty;
+        return informational.Split('+')[0];
+    }
+
+    /// <summary>
+    /// Loads the app and its dependencies from their <c>.deps.json</c> files. Assemblies the tool already ships (EF Core and
+    /// the packages it depends on) are shared with the tool, so that types such as <see cref="DbContext"/> or
+    /// <c>IServiceCollection</c> are the same on both sides of the boundary.
+    /// </summary>
+    private sealed class AppLoadContext : AssemblyLoadContext
+    {
+        private readonly List<AssemblyDependencyResolver> _resolvers;
+
+        public AppLoadContext(string mainPath, string? startupPath)
+            : base(name: "schema-drift-app", isCollectible: false)
+        {
+            _resolvers = [new AssemblyDependencyResolver(mainPath)];
+            if (startupPath is not null && startupPath != mainPath)
+            {
+                _resolvers.Add(new AssemblyDependencyResolver(startupPath));
+            }
+        }
+
+        public string? ResolveAssemblyPath(string simpleName)
+        {
+            var name = new AssemblyName(simpleName);
+            return _resolvers.Select(r => r.ResolveAssemblyToPath(name)).FirstOrDefault(p => p is not null);
+        }
+
+        protected override Assembly? Load(AssemblyName assemblyName)
+        {
+            if (LoadFromTool(assemblyName) is { } shared)
+            {
+                return shared;
+            }
+
+            var path = _resolvers.Select(r => r.ResolveAssemblyToPath(assemblyName)).FirstOrDefault(p => p is not null);
+            return path is null ? null : LoadFromAssemblyPath(path);
+        }
+
+        protected override nint LoadUnmanagedDll(string unmanagedDllName)
+        {
+            var path = _resolvers.Select(r => r.ResolveUnmanagedDllToPath(unmanagedDllName)).FirstOrDefault(p => p is not null);
+            return path is null ? nint.Zero : LoadUnmanagedDllFromPath(path);
+        }
+
+        /// <summary>Returns the tool's copy of an assembly, or null when the tool does not ship it.</summary>
+        private static Assembly? LoadFromTool(AssemblyName assemblyName)
+        {
+            var loaded = AssemblyLoadContext.Default.Assemblies
+                .FirstOrDefault(a => string.Equals(a.GetName().Name, assemblyName.Name, StringComparison.Ordinal));
+            if (loaded is not null)
+            {
+                return loaded;
+            }
+
+            try
+            {
+                return AssemblyLoadContext.Default.LoadFromAssemblyName(assemblyName);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or FileLoadException)
+            {
+                return null;
+            }
+        }
     }
 }
