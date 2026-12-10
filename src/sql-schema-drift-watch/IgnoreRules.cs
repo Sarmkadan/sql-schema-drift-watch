@@ -98,10 +98,15 @@ public sealed class IgnoreRules
     private static IgnoreRule ParseRule(YamlMappingNode map)
     {
         string? pattern = null;
+        string? reason = null;
         HashSet<DriftKind>? kinds = null;
         foreach (var (keyNode, valueNode) in map.Children)
         {
-            var key = ((YamlScalarNode)keyNode).Value;
+            if (keyNode is not YamlScalarNode { Value: { } key })
+            {
+                throw new FormatException($"Ignore rule keys must be plain strings (line {keyNode.Start.Line}).");
+            }
+
             switch (key)
             {
                 case "pattern":
@@ -110,20 +115,10 @@ public sealed class IgnoreRules
                     break;
                 case "kinds":
                 case "kind":
-                    kinds = [];
-                    var values = valueNode is YamlSequenceNode seq ? seq.Children : [valueNode];
-                    foreach (var value in values.OfType<YamlScalarNode>())
-                    {
-                        if (!Enum.TryParse<DriftKind>(value.Value, ignoreCase: true, out var kind))
-                        {
-                            throw new FormatException($"Unknown drift kind '{value.Value}' at line {value.Start.Line}.");
-                        }
-
-                        kinds.Add(kind);
-                    }
-
+                    kinds = ParseKinds(valueNode);
                     break;
                 case "reason":
+                    reason = (valueNode as YamlScalarNode)?.Value;
                     break;
                 default:
                     throw new FormatException($"Unknown ignore rule key '{key}' at line {keyNode.Start.Line}.");
@@ -135,7 +130,30 @@ public sealed class IgnoreRules
             throw new FormatException($"Ignore rule at line {map.Start.Line} has no 'pattern'.");
         }
 
-        return new IgnoreRule(pattern, kinds);
+        return new IgnoreRule(pattern, kinds) { Reason = reason };
+    }
+
+    private static HashSet<DriftKind> ParseKinds(YamlNode node)
+    {
+        IList<YamlNode> nodes = node is YamlSequenceNode seq ? seq.Children : [node];
+        if (nodes.Count == 0 || nodes.Any(n => n is not YamlScalarNode))
+        {
+            throw new FormatException($"'kinds' at line {node.Start.Line} must be a kind name or a non-empty list of kind names.");
+        }
+
+        var kinds = new HashSet<DriftKind>();
+        foreach (var value in nodes.Cast<YamlScalarNode>())
+        {
+            var name = Enum.GetNames<DriftKind>().FirstOrDefault(n => string.Equals(n, value.Value, StringComparison.OrdinalIgnoreCase));
+            if (name is null)
+            {
+                throw new FormatException($"Unknown drift kind '{value.Value}' at line {value.Start.Line}.");
+            }
+
+            kinds.Add(Enum.Parse<DriftKind>(name));
+        }
+
+        return kinds;
     }
 }
 
@@ -157,6 +175,11 @@ public sealed class IgnoreRule
     public string Pattern { get; }
 
     public IReadOnlySet<DriftKind>? Kinds { get; }
+
+    /// <summary>
+    /// Free-text note from the ignore file. Informational only; it does not affect matching.
+    /// </summary>
+    public string? Reason { get; init; }
 
     public bool Matches(DriftItem item)
     {

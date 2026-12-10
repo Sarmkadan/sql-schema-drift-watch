@@ -63,6 +63,49 @@ public class IgnoreRulesTests
         Assert.Throws<FormatException>(() => IgnoreRules.Parse(yaml));
     }
 
+    [Theory]
+    [InlineData("ignore:\n  - pattern: x\n    kinds: \"ExtraIndex, ExtraTable\"")]
+    [InlineData("ignore:\n  - pattern: x\n    kinds: 3")]
+    [InlineData("ignore:\n  - pattern: x\n    kinds: []")]
+    [InlineData("ignore:\n  - pattern: x\n    kinds: {a: b}")]
+    [InlineData("ignore:\n  - pattern: x\n    kinds: [[ExtraIndex]]")]
+    public void Parse_InvalidKinds_ThrowFormatException(string yaml)
+    {
+        Assert.Throws<FormatException>(() => IgnoreRules.Parse(yaml));
+    }
+
+    [Fact]
+    public void Parse_ComplexKey_ThrowsFormatException()
+    {
+        Assert.Throws<FormatException>(() => IgnoreRules.Parse("ignore:\n  - ? [a, b]\n    : x"));
+    }
+
+    [Fact]
+    public void Parse_SingleScalarKind_IsAccepted()
+    {
+        var rules = IgnoreRules.Parse("""
+            ignore:
+              - pattern: x
+                kind: extraindex
+            """);
+
+        Assert.Equal([DriftKind.ExtraIndex], Assert.Single(rules.Rules).Kinds!);
+    }
+
+    [Fact]
+    public void Parse_KeepsReason()
+    {
+        var rules = IgnoreRules.Parse("""
+            ignore:
+              - pattern: x
+                reason: managed by DBA
+              - legacy_*
+            """);
+
+        Assert.Equal("managed by DBA", rules.Rules[0].Reason);
+        Assert.Null(rules.Rules[1].Reason);
+    }
+
     [Fact]
     public void Apply_SplitsReportedAndIgnored()
     {
