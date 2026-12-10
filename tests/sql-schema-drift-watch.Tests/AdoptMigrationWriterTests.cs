@@ -87,6 +87,60 @@ public sealed class AdoptMigrationWriterTests : IDisposable
         Assert.Equal(DriftKind.MissingIndex, blocker.Kind);
     }
 
+    [Theory]
+    [InlineData("../Evil")]
+    [InlineData("..\\Evil")]
+    [InlineData("Has Space")]
+    [InlineData("1Bad")]
+    [InlineData("Fix-Index")]
+    [InlineData("a/b")]
+    public void Write_InvalidNames_ThrowAndWriteNothing(string name)
+    {
+        using var db = ShopDatabase.Create();
+
+        Assert.Throws<InvalidOperationException>(() => AdoptMigrationWriter.Write(db.Context, name, _dir, []));
+
+        Assert.True(!Directory.Exists(_dir) || Directory.GetFileSystemEntries(_dir).Length == 0);
+        var parent = Path.GetDirectoryName(_dir)!;
+        Assert.Empty(Directory.GetFiles(parent, "Evil*"));
+    }
+
+    [Fact]
+    public void Write_NameEqualsContextClass_Throws()
+    {
+        using var db = ShopDatabase.Create();
+
+        var ex = Assert.Throws<InvalidOperationException>(() => AdoptMigrationWriter.Write(db.Context, "ShopDb", _dir, []));
+
+        Assert.Equal("The migration name cannot be the same as the DbContext class name.", ex.Message);
+        Assert.False(Directory.Exists(_dir));
+    }
+
+    [Fact]
+    public void Write_UnicodeIdentifier_IsAccepted()
+    {
+        using var db = ShopDatabase.Create();
+
+        var result = AdoptMigrationWriter.Write(db.Context, "AdoptIndexÄ", _dir, []);
+
+        Assert.True(File.Exists(result.MigrationFile));
+        Assert.True(File.Exists(result.MetadataFile));
+        Assert.True(File.Exists(result.SnapshotFile));
+        Assert.Equal(3, Directory.GetFiles(_dir).Length);
+    }
+
+    [Fact]
+    public void Write_LeavesNoTempFiles()
+    {
+        using var db = ShopDatabase.Create();
+
+        AdoptMigrationWriter.Write(db.Context, "AdoptClean", _dir, []);
+
+        var files = Directory.GetFiles(_dir);
+        Assert.Equal(3, files.Length);
+        Assert.DoesNotContain(files, f => f.EndsWith(".tmp", StringComparison.Ordinal));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_dir))

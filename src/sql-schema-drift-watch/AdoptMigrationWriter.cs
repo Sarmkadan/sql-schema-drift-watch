@@ -50,6 +50,7 @@ public static class AdoptMigrationWriter
         ArgumentException.ThrowIfNullOrWhiteSpace(migrationName);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
         ArgumentNullException.ThrowIfNull(adopted);
+        ValidateMigrationName(context, migrationName);
 
         using var services = BuildDesignTimeServices(context);
         var generator = services.GetRequiredService<IMigrationsCodeGeneratorSelector>().Select("C#");
@@ -67,16 +68,94 @@ public static class AdoptMigrationWriter
         var metadataCode = generator.GenerateMetadata(ns, contextType, migrationName, migrationId, model);
         var snapshotCode = generator.GenerateSnapshot(snapshotNamespace, contextType, snapshotName, model);
 
-        Directory.CreateDirectory(outputDirectory);
         var extension = generator.FileExtension;
         var migrationFile = Path.Combine(outputDirectory, migrationId + extension);
         var metadataFile = Path.Combine(outputDirectory, migrationId + ".Designer" + extension);
         var snapshotFile = Path.Combine(outputDirectory, snapshotName + extension);
+        var targets = new[] { migrationFile, metadataFile, snapshotFile };
+        EnsureInsideDirectory(outputDirectory, targets);
 
-        File.WriteAllText(migrationFile, Header(adopted) + migrationCode);
-        File.WriteAllText(metadataFile, metadataCode);
-        File.WriteAllText(snapshotFile, snapshotCode);
+        var contents = new[] { Header(adopted) + migrationCode, metadataCode, snapshotCode };
+        Directory.CreateDirectory(outputDirectory);
+        WriteAll(targets, contents);
         return new AdoptResult(migrationId, migrationFile, metadataFile, snapshotFile);
+    }
+
+    private static void ValidateMigrationName(DbContext context, string migrationName)
+    {
+        if (!IsCSharpIdentifier(migrationName))
+        {
+            throw new InvalidOperationException($"Migration name '{migrationName}' is not a valid C# identifier.");
+        }
+
+        if (context.GetService<IMigrationsAssembly>().FindMigrationId(migrationName) is not null)
+        {
+            throw new InvalidOperationException($"The name '{migrationName}' is used by an existing migration.");
+        }
+
+        if (string.Equals(migrationName, context.GetType().Name, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("The migration name cannot be the same as the DbContext class name.");
+        }
+    }
+
+    private static bool IsCSharpIdentifier(string name)
+    {
+        if (!(char.IsLetter(name[0]) || name[0] == '_'))
+        {
+            return false;
+        }
+
+        for (var i = 1; i < name.Length; i++)
+        {
+            if (!(char.IsLetterOrDigit(name[i]) || name[i] == '_'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static void EnsureInsideDirectory(string outputDirectory, IEnumerable<string> targets)
+    {
+        var root = Path.GetFullPath(outputDirectory);
+        var prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
+        foreach (var target in targets)
+        {
+            if (!Path.GetFullPath(target).StartsWith(prefix, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"Refusing to write '{target}' outside the output directory.");
+            }
+        }
+    }
+
+    // Each file is first written to a temp name, then moved into place, so a failure while writing
+    // leaves no partial migration behind. Temp files are removed if anything fails.
+    private static void WriteAll(string[] targets, string[] contents)
+    {
+        var temps = targets.Select(t => t + ".tmp").ToList();
+        try
+        {
+            for (var i = 0; i < targets.Length; i++)
+            {
+                File.WriteAllText(temps[i], contents[i]);
+            }
+
+            for (var i = 0; i < targets.Length; i++)
+            {
+                File.Move(temps[i], targets[i], overwrite: true);
+            }
+        }
+        catch
+        {
+            foreach (var temp in temps)
+            {
+                File.Delete(temp);
+            }
+
+            throw;
+        }
     }
 
     private static ServiceProvider BuildDesignTimeServices(DbContext context)
