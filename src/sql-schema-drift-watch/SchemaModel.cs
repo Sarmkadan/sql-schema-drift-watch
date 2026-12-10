@@ -70,9 +70,11 @@ public sealed class SchemaTable
 public sealed record SchemaColumn(string Name, string StoreType, bool IsNullable, string? DefaultSql, bool IsIdentity = false);
 
 /// <summary>
-/// A secondary index or unique constraint, with key columns in key order.
+/// A secondary index or unique constraint, with key columns in key order. <see cref="Filter"/> is the
+/// predicate of a filtered (partial) index, or <c>null</c> when the index covers every row.
 /// </summary>
-public sealed record SchemaIndex(string Name, IReadOnlyList<string> Columns, bool IsUnique)
+public sealed record SchemaIndex(string Name, IReadOnlyList<string> Columns, bool IsUnique, string? Filter = null)
 {
-    public string Describe() => $"{(IsUnique ? "UNIQUE " : string.Empty)}({string.Join(", ", Columns)})";
+    public string Describe() =>
+        $"{(IsUnique ? "UNIQUE " : string.Empty)}({string.Join(", ", Columns)})" + (Filter is null ? string.Empty : $" WHERE {Filter}");
 }

@@ -30,9 +30,12 @@ public sealed class PostgresSchemaReader : CatalogSchemaReader
 
     internal const string IndexesSql = """
         SELECT n.nspname, t.relname, i.relname, ix.indisunique, ix.indisprimary,
-               ARRAY(SELECT a.attname FROM unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord)
-                     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
-                     ORDER BY k.ord)::text[]
+               ARRAY(SELECT CASE WHEN k.attnum = 0 THEN pg_get_indexdef(ix.indexrelid, k.ord::int, true)
+                                 ELSE a.attname END
+                     FROM unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord)
+                     LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
+                     ORDER BY k.ord)::text[],
+               pg_get_expr(ix.indpred, ix.indrelid)
         FROM pg_index ix
         JOIN pg_class i ON i.oid = ix.indexrelid
         JOIN pg_class t ON t.oid = ix.indrelid
@@ -81,7 +84,8 @@ public sealed class PostgresSchemaReader : CatalogSchemaReader
                 CatalogDump.Text(row[2]),
                 CatalogDump.Flag(row[3]),
                 CatalogDump.Flag(row[4]),
-                columns));
+                columns,
+                CatalogDump.NullableText(row[6])));
         }
 
         return dump;

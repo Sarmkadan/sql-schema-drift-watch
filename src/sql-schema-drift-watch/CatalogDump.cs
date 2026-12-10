@@ -59,7 +59,7 @@ public sealed record CatalogColumn(
     int? Precision = null,
     int? Scale = null);
 
-public sealed record CatalogIndex(string Schema, string Table, string Name, bool IsUnique, bool IsPrimary, List<string> Columns);
+public sealed record CatalogIndex(string Schema, string Table, string Name, bool IsUnique, bool IsPrimary, List<string> Columns, string? Filter = null);
 
 /// <summary>
 /// Shared logic for readers that query a server catalog into a <see cref="CatalogDump"/> and then build the schema from it.
@@ -112,7 +112,7 @@ public abstract class CatalogSchemaReader : IDatabaseSchemaReader
                 continue;
             }
 
-            table.Indexes.Add(new SchemaIndex(index.Name, index.Columns, index.IsUnique));
+            table.Indexes.Add(new SchemaIndex(index.Name, index.Columns, index.IsUnique, index.Filter));
         }
 
         return model;

@@ -29,14 +29,15 @@ public sealed class SqlServerSchemaReader : CatalogSchemaReader
 
     internal const string IndexesSql = """
         SELECT s.name, t.name, i.name, i.is_unique, i.is_primary_key,
-               STRING_AGG(CAST(c.name AS nvarchar(max)), NCHAR(31)) WITHIN GROUP (ORDER BY ic.key_ordinal)
+               STRING_AGG(CAST(c.name AS nvarchar(max)), NCHAR(31)) WITHIN GROUP (ORDER BY ic.key_ordinal),
+               i.filter_definition
         FROM sys.indexes i
         JOIN sys.tables t ON t.object_id = i.object_id
         JOIN sys.schemas s ON s.schema_id = t.schema_id
         JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0
         JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
         WHERE t.is_ms_shipped = 0 AND i.type > 0 AND i.is_hypothetical = 0
-        GROUP BY s.name, t.name, i.name, i.is_unique, i.is_primary_key
+        GROUP BY s.name, t.name, i.name, i.is_unique, i.is_primary_key, i.filter_definition
         ORDER BY s.name, t.name, i.name
         """;
 
@@ -76,7 +77,8 @@ public sealed class SqlServerSchemaReader : CatalogSchemaReader
                 CatalogDump.Text(row[2]),
                 CatalogDump.Flag(row[3]),
                 CatalogDump.Flag(row[4]),
-                CatalogDump.Text(row[5]).Split('\u001f', StringSplitOptions.RemoveEmptyEntries).ToList()));
+                CatalogDump.Text(row[5]).Split('\u001f', StringSplitOptions.RemoveEmptyEntries).ToList(),
+                CatalogDump.NullableText(row[6])));
         }
 
         return dump;

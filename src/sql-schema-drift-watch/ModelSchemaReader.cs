@@ -44,7 +44,7 @@ public static class ModelSchemaReader
 
             foreach (var index in table.Indexes)
             {
-                target.Indexes.Add(new SchemaIndex(index.Name, index.Columns.Select(c => c.Name).ToList(), index.IsUnique));
+                target.Indexes.Add(new SchemaIndex(index.Name, index.Columns.Select(c => c.Name).ToList(), index.IsUnique, index.Filter));
             }
 
             foreach (var constraint in table.UniqueConstraints)

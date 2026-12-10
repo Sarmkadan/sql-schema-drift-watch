@@ -14,12 +14,14 @@ public class CatalogReaderFixtureTests
         customers.Columns.Add(new SchemaColumn("status", "text", false, "'active'"));
         customers.Columns.Add(new SchemaColumn("created_at", "timestamp with time zone", false, "now()"));
         customers.Indexes.Add(new SchemaIndex("ix_customers_email", ["email"], true));
+        customers.Indexes.Add(new SchemaIndex("ix_customers_lower_email", ["lower(email::text)"], true));
         var orders = model.AddTable(null, "orders");
         orders.Columns.Add(new SchemaColumn("id", "integer", false, null));
         orders.Columns.Add(new SchemaColumn("customer_id", "integer", false, null));
         orders.Columns.Add(new SchemaColumn("total", "numeric(18,2)", false, null));
         orders.Columns.Add(new SchemaColumn("note", "character varying(500)", false, null));
         orders.Indexes.Add(new SchemaIndex("ix_orders_customer_id", ["customer_id"], false));
+        orders.Indexes.Add(new SchemaIndex("ix_orders_unnoted_customer_id", ["customer_id"], false, "note IS NULL"));
         return model;
     }
 
@@ -48,6 +50,34 @@ public class CatalogReaderFixtureTests
         Assert.Contains(items, i => i is { Kind: DriftKind.NullabilityMismatch, ObjectPath: "public.orders.note" });
         Assert.Contains(items, i => i is { Kind: DriftKind.ExtraIndex, ObjectPath: "public.orders.ix_dba_orders_total" });
         Assert.Contains(items, i => i is { Kind: DriftKind.ExtraTable, ObjectPath: "public.orders_hotfix_copy" });
+    }
+
+    [Fact]
+    public void Postgres_Build_KeepsExpressionKeysAndPartialFilters()
+    {
+        var schema = new PostgresSchemaReader().Build(Fixture("postgres-catalog.json"));
+
+        var expression = schema.FindTable("public", "customers")!.Indexes.Single(i => i.Name == "ix_customers_lower_email");
+        Assert.Equal(["lower(email::text)"], expression.Columns);
+        Assert.Null(expression.Filter);
+        var partial = schema.FindTable("public", "orders")!.Indexes.Single(i => i.Name == "ix_orders_unnoted_customer_id");
+        Assert.Equal(["customer_id"], partial.Columns);
+        Assert.Equal("(note IS NULL)", partial.Filter);
+    }
+
+    [Fact]
+    public void Postgres_Compare_ReportsPartialIndexFilterDifferenceAsIndexDefinitionMismatch()
+    {
+        var live = new PostgresSchemaReader().Build(Fixture("postgres-catalog.json"));
+        var model = PostgresModel();
+        var orders = model.FindTable(null, "orders")!;
+        orders.Indexes.Remove(orders.Indexes.Single(i => i.Name == "ix_orders_unnoted_customer_id"));
+        orders.Indexes.Add(new SchemaIndex("ix_orders_unnoted_customer_id", ["customer_id"], false, "note IS NOT NULL"));
+
+        var items = new SchemaComparer().Compare(model, live);
+
+        Assert.Single(items, i => i.Kind == DriftKind.IndexDefinitionMismatch);
+        Assert.Contains(items, i => i is { Kind: DriftKind.IndexDefinitionMismatch, ObjectPath: "public.orders.ix_orders_unnoted_customer_id", Severity: DriftSeverity.Warning });
     }
 
     [Fact]

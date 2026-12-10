@@ -36,7 +36,7 @@ public sealed class SchemaComparer
 
             matched.Add(live);
             CompareColumns(dialect, path, table, live, items);
-            CompareIndexes(path, table, live, items);
+            CompareIndexes(dialect, path, table, live, items);
         }
 
         foreach (var live in actual.Tables)
@@ -107,7 +107,7 @@ public sealed class SchemaComparer
         }
     }
 
-    private static void CompareIndexes(string tablePath, SchemaTable expected, SchemaTable live, List<DriftItem> items)
+    private static void CompareIndexes(SqlDialect dialect, string tablePath, SchemaTable expected, SchemaTable live, List<DriftItem> items)
     {
         var unmatchedLive = new List<SchemaIndex>(live.Indexes);
         var unmatchedExpected = new List<SchemaIndex>();
@@ -122,7 +122,7 @@ public sealed class SchemaComparer
             }
 
             unmatchedLive.Remove(byName);
-            if (!SameDefinition(index, byName))
+            if (!SameDefinition(dialect, index, byName))
             {
                 var path = $"{tablePath}.{index.Name}";
                 items.Add(new DriftItem(DriftKind.IndexDefinitionMismatch,
@@ -136,7 +136,7 @@ public sealed class SchemaComparer
         foreach (var index in unmatchedExpected)
         {
             var path = $"{tablePath}.{index.Name}";
-            var byShape = unmatchedLive.FirstOrDefault(i => SameDefinition(index, i));
+            var byShape = unmatchedLive.FirstOrDefault(i => SameDefinition(dialect, index, i));
             if (byShape is not null)
             {
                 unmatchedLive.Remove(byShape);
@@ -155,8 +155,10 @@ public sealed class SchemaComparer
         }
     }
 
-    private static bool SameDefinition(SchemaIndex a, SchemaIndex b) =>
-        a.IsUnique == b.IsUnique && a.Columns.SequenceEqual(b.Columns, StringComparer.OrdinalIgnoreCase);
+    private static bool SameDefinition(SqlDialect dialect, SchemaIndex a, SchemaIndex b) =>
+        a.IsUnique == b.IsUnique
+        && a.Columns.SequenceEqual(b.Columns, StringComparer.OrdinalIgnoreCase)
+        && string.Equals(SqlNormalizer.NormalizeDefault(dialect, a.Filter), SqlNormalizer.NormalizeDefault(dialect, b.Filter), StringComparison.Ordinal);
 
     private static string NullText(bool nullable) => nullable ? "NULL" : "NOT NULL";
 }

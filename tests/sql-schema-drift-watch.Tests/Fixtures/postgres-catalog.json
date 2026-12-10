@@ -25,6 +25,8 @@
     { "schema": "public", "table": "customers", "name": "ix_customers_email", "isUnique": true, "isPrimary": false, "columns": [ "email" ] },
     { "schema": "public", "table": "orders", "name": "pk_orders", "isUnique": true, "isPrimary": true, "columns": [ "id" ] },
     { "schema": "public", "table": "orders", "name": "ix_orders_customer_id", "isUnique": false, "isPrimary": false, "columns": [ "customer_id" ] },
-    { "schema": "public", "table": "orders", "name": "ix_dba_orders_total", "isUnique": false, "isPrimary": false, "columns": [ "total", "customer_id" ] }
+    { "schema": "public", "table": "orders", "name": "ix_dba_orders_total", "isUnique": false, "isPrimary": false, "columns": [ "total", "customer_id" ] },
+    { "schema": "public", "table": "customers", "name": "ix_customers_lower_email", "isUnique": true, "isPrimary": false, "columns": [ "lower(email::text)" ] },
+    { "schema": "public", "table": "orders", "name": "ix_orders_unnoted_customer_id", "isUnique": false, "isPrimary": false, "columns": [ "customer_id" ], "filter": "(note IS NULL)" }
   ]
 }
