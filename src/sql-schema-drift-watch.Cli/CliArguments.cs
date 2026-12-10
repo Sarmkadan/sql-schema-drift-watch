@@ -11,6 +11,18 @@ public sealed class CliArguments
         "fail-on", "save-catalog", "name", "output-dir", "namespace",
     };
 
+    private static readonly HashSet<string> _checkOnly = new(StringComparer.Ordinal)
+    {
+        "format", "output", "fail-on", "save-catalog",
+    };
+
+    private static readonly HashSet<string> _adoptOnly = new(StringComparer.Ordinal)
+    {
+        "name", "output-dir", "namespace",
+    };
+
+    private static readonly HashSet<string> _helpFlags = new(StringComparer.Ordinal) { "--help", "-h", "-?" };
+
     private readonly Dictionary<string, string> _options;
 
     private CliArguments(string command, Dictionary<string, string> options)
@@ -23,6 +35,14 @@ public sealed class CliArguments
 
     public static CliArguments Parse(IReadOnlyList<string> args)
     {
+        foreach (var token in args)
+        {
+            if (_helpFlags.Contains(token))
+            {
+                return new CliArguments("help", new Dictionary<string, string>(StringComparer.Ordinal));
+            }
+        }
+
         if (args.Count == 0 || args[0].StartsWith('-'))
         {
             throw new FormatException("Missing command. Use 'check' or 'adopt'.");
@@ -43,13 +63,32 @@ public sealed class CliArguments
                 throw new FormatException($"Unexpected argument '{token}'.");
             }
 
-            var name = token[2..];
+            var name = OptionName(token);
+            if (name.Length == 0)
+            {
+                throw new FormatException($"Unexpected argument '{token}'.");
+            }
+
+            if (!_known.Contains(name))
+            {
+                throw new FormatException($"Unknown option --{name}.");
+            }
+
+            if (command == "check" && _adoptOnly.Contains(name))
+            {
+                throw new FormatException($"Option --{name} is only valid for 'adopt'.");
+            }
+
+            if (command == "adopt" && _checkOnly.Contains(name))
+            {
+                throw new FormatException($"Option --{name} is only valid for 'check'.");
+            }
+
             string value;
-            var eq = name.IndexOf('=', StringComparison.Ordinal);
+            var eq = token.IndexOf('=', StringComparison.Ordinal);
             if (eq >= 0)
             {
-                value = name[(eq + 1)..];
-                name = name[..eq];
+                value = token[(eq + 1)..];
             }
             else
             {
@@ -58,18 +97,26 @@ public sealed class CliArguments
                     throw new FormatException($"Option --{name} needs a value.");
                 }
 
-                value = args[++i];
-            }
+                var next = args[i + 1];
+                if (next.StartsWith("--", StringComparison.Ordinal) && _known.Contains(OptionName(next)))
+                {
+                    throw new FormatException($"Option --{name} needs a value.");
+                }
 
-            if (!_known.Contains(name))
-            {
-                throw new FormatException($"Unknown option --{name}.");
+                value = args[++i];
             }
 
             options[name] = value;
         }
 
         return new CliArguments(command, options);
+    }
+
+    private static string OptionName(string token)
+    {
+        var body = token[2..];
+        var eq = body.IndexOf('=', StringComparison.Ordinal);
+        return eq >= 0 ? body[..eq] : body;
     }
 
     public string? Get(string name) => _options.TryGetValue(name, out var value) ? value : null;

@@ -90,6 +90,57 @@ public class ReportAndCliTests
         Assert.Throws<FormatException>(() => CliArguments.Parse(input));
     }
 
+    [Theory]
+    [InlineData("--help")]
+    [InlineData("-h")]
+    [InlineData("check --help")]
+    [InlineData("adopt --name X -h")]
+    public void CliArguments_HelpFlags_SelectHelpCommand(string commandLine)
+    {
+        var input = commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("help", CliArguments.Parse(input).Command);
+    }
+
+    [Theory]
+    [InlineData("check --name X", "name", "adopt")]
+    [InlineData("adopt --fail-on warning", "fail-on", "check")]
+    public void CliArguments_WrongCommandOption_Throws(string commandLine, string option, string otherCommand)
+    {
+        var input = commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var ex = Assert.Throws<FormatException>(() => CliArguments.Parse(input));
+        Assert.Contains($"--{option}", ex.Message, StringComparison.Ordinal);
+        Assert.Contains($"'{otherCommand}'", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CliArguments_OptionAsValue_ReportsMissingValue()
+    {
+        var ex = Assert.Throws<FormatException>(() => CliArguments.Parse(["check", "--assembly", "--context", "X"]));
+        Assert.Equal("Option --assembly needs a value.", ex.Message);
+    }
+
+    [Fact]
+    public void CliArguments_DashValue_IsAccepted()
+    {
+        var args = CliArguments.Parse(["check", "--connection", "-weird"]);
+        Assert.Equal("-weird", args.Get("connection"));
+    }
+
+    [Fact]
+    public async Task Main_HelpFlag_ReturnsZero()
+    {
+        var output = Console.Out;
+        Console.SetOut(TextWriter.Null);
+        try
+        {
+            Assert.Equal(0, await Program.Main(["--help"]));
+        }
+        finally
+        {
+            Console.SetOut(output);
+        }
+    }
+
     [Fact]
     public async Task Main_UsageError_ReturnsExitCode2()
     {
