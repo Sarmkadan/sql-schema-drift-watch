@@ -23,6 +23,27 @@ public sealed record AdoptResult(string MigrationId, string MigrationFile, strin
 /// </summary>
 public static class AdoptMigrationWriter
 {
+    private static readonly HashSet<DriftKind> _blockerKinds = new()
+    {
+        DriftKind.MissingTable,
+        DriftKind.MissingColumn,
+        DriftKind.MissingIndex,
+        DriftKind.ColumnTypeMismatch,
+        DriftKind.NullabilityMismatch,
+        DriftKind.IndexDefinitionMismatch,
+    };
+
+    /// <summary>
+    /// Returns the items where the database lacks or differs from a model object, in input order. Such items
+    /// block adoption: an empty <c>Up</c> would record the model as applied while the database does not have it.
+    /// Extra database objects and default-value differences are not blockers.
+    /// </summary>
+    public static IReadOnlyList<DriftItem> FindBlockers(IEnumerable<DriftItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        return items.Where(i => _blockerKinds.Contains(i.Kind)).ToList();
+    }
+
     public static AdoptResult Write(DbContext context, string migrationName, string outputDirectory, IReadOnlyList<DriftItem> adopted, string? migrationNamespace = null)
     {
         ArgumentNullException.ThrowIfNull(context);

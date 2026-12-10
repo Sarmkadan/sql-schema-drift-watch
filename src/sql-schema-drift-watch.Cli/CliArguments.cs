@@ -8,7 +8,7 @@ public sealed class CliArguments
     private static readonly HashSet<string> _known = new(StringComparer.Ordinal)
     {
         "assembly", "startup-assembly", "context", "connection", "ignore", "format", "output",
-        "fail-on", "save-catalog", "name", "output-dir", "namespace",
+        "fail-on", "save-catalog", "name", "output-dir", "namespace", "on-mismatch",
     };
 
     private static readonly HashSet<string> _checkOnly = new(StringComparer.Ordinal)
@@ -18,7 +18,7 @@ public sealed class CliArguments
 
     private static readonly HashSet<string> _adoptOnly = new(StringComparer.Ordinal)
     {
-        "name", "output-dir", "namespace",
+        "name", "output-dir", "namespace", "on-mismatch",
     };
 
     private static readonly HashSet<string> _helpFlags = new(StringComparer.Ordinal) { "--help", "-h", "-?" };

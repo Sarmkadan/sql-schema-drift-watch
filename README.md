@@ -93,6 +93,12 @@ schema-drift adopt --assembly Shop.dll --context ShopDb --name AdoptOrderTotalIn
 
 This writes a migration with empty `Up`/`Down` (the database already has the change), its designer file, and a regenerated model snapshot. The adopted drift items are listed in a comment at the top of the migration.
 
+Adopt only makes sense when the database already has everything the model declares. If the check still reports a missing table, column or index, a column type or nullability mismatch, or an index definition mismatch, `adopt` refuses by default: it prints each blocker to stderr (`<Kind> <ObjectPath>: <Message>`), writes nothing and exits with 1. Fix the model or the database, or pass `--on-mismatch ignore` to write the migration anyway (the snapshot will then claim objects the database does not have). Extra database objects and default-value differences do not block adoption.
+
+If the model already matches the migrations snapshot and has no pending changes, `adopt` prints `Nothing to adopt: the model already matches the migrations snapshot.` and writes nothing.
+
+`--on-mismatch` accepts `fail` (default) or `ignore`; any other value is a usage error.
+
 ## Development
 
 ```bash

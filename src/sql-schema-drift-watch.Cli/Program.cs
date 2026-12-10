@@ -1,5 +1,7 @@
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace SqlSchemaDriftWatch.Cli;
 
@@ -27,6 +29,7 @@ public static class Program
           --name <MigrationName>       Name of the empty migration to write
           --output-dir <dir>           Migrations folder of the project
           --namespace <ns>             Namespace for the migration (default: the snapshot's)
+          --on-mismatch fail|ignore    Refuse to adopt when the database lacks model objects (default: fail)
 
         Exit codes: 0 clean, 1 drift at or above --fail-on, 2 usage or runtime error, 130 cancelled.
         """;
@@ -136,11 +139,34 @@ public static class Program
         var rules = LoadRules(args);
         var name = args.Require("name");
         var outputDir = args.Require("output-dir");
+        var onMismatch = args.Get("on-mismatch") ?? "fail";
+        if (onMismatch is not ("fail" or "ignore"))
+        {
+            throw new FormatException($"Unknown --on-mismatch value '{onMismatch}'. Use 'fail' or 'ignore'.");
+        }
 
         await using var context = ContextLoader.Create(args.Require("assembly"), args.Require("context"), args.Get("startup-assembly"), args.Get("connection"));
         var result = await DriftCheck.RunAsync(context, rules);
 
         var adopted = result.Items.Where(i => i.Kind != DriftKind.PendingModelChanges).ToList();
+        var blockers = AdoptMigrationWriter.FindBlockers(adopted);
+        if (blockers.Count > 0 && onMismatch == "fail")
+        {
+            await Console.Error.WriteLineAsync("schema-drift: the database does not contain these model changes, so an empty migration would hide them from future migrations:");
+            foreach (var blocker in blockers)
+            {
+                await Console.Error.WriteLineAsync($"  {blocker.Kind} {blocker.ObjectPath}: {blocker.Message}");
+            }
+
+            return DriftOutcome.DriftFound;
+        }
+
+        if (context.GetService<IMigrationsAssembly>().ModelSnapshot is not null && !context.Database.HasPendingModelChanges())
+        {
+            Console.WriteLine("Nothing to adopt: the model already matches the migrations snapshot.");
+            return DriftOutcome.Clean;
+        }
+
         var written = AdoptMigrationWriter.Write(context, name, outputDir, adopted, args.Get("namespace"));
 
         Console.WriteLine($"Wrote empty migration {written.MigrationId}:");

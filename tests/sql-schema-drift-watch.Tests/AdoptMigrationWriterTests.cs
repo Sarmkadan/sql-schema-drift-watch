@@ -40,6 +40,53 @@ public sealed class AdoptMigrationWriterTests : IDisposable
         Assert.Contains("no drift items", File.ReadAllText(result.MigrationFile), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void FindBlockers_ReturnsOnlyModelSideMismatches()
+    {
+        var items = Enum.GetValues<DriftKind>().Select(k => new DriftItem(k, DriftSeverity.Error, "s.t", "m")).ToList();
+
+        var blockers = AdoptMigrationWriter.FindBlockers(items);
+
+        Assert.Equal(
+            new[]
+            {
+                DriftKind.MissingTable,
+                DriftKind.MissingColumn,
+                DriftKind.ColumnTypeMismatch,
+                DriftKind.NullabilityMismatch,
+                DriftKind.MissingIndex,
+                DriftKind.IndexDefinitionMismatch,
+            },
+            blockers.Select(b => b.Kind));
+    }
+
+    [Fact]
+    public void FindBlockers_ExtraObjects_AreNotBlockers()
+    {
+        var items = new[]
+        {
+            new DriftItem(DriftKind.ExtraIndex, DriftSeverity.Warning, "Orders.IX_dba", "x"),
+            new DriftItem(DriftKind.ExtraTable, DriftSeverity.Warning, "audit_log", "x"),
+            new DriftItem(DriftKind.ExtraColumn, DriftSeverity.Warning, "Orders.Note2", "x"),
+            new DriftItem(DriftKind.DefaultValueMismatch, DriftSeverity.Warning, "Customers.IsActive", "x"),
+            new DriftItem(DriftKind.PendingModelChanges, DriftSeverity.Warning, "ShopDbModelSnapshot", "x"),
+        };
+
+        Assert.Empty(AdoptMigrationWriter.FindBlockers(items));
+    }
+
+    [Fact]
+    public async Task FindBlockers_FromRealCheck()
+    {
+        using var db = ShopDatabase.Create();
+        db.Execute("DROP INDEX \"IX_Customers_Email\"");
+
+        var result = await DriftCheck.RunAsync(db.Context);
+
+        var blocker = Assert.Single(AdoptMigrationWriter.FindBlockers(result.Items));
+        Assert.Equal(DriftKind.MissingIndex, blocker.Kind);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_dir))
