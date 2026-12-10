@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/sql-schema-drift-watch/">
+    <Project Path="src/sql-schema-drift-watch/SqlSchemaDriftWatch.csproj" />
+  </Folder>
+  <Folder Name="/src/sql-schema-drift-watch.Cli/">
+    <Project Path="src/sql-schema-drift-watch.Cli/SqlSchemaDriftWatch.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/" />
+  <Folder Name="/tests/sql-schema-drift-watch.Tests/">
+    <Project Path="tests/sql-schema-drift-watch.Tests/SqlSchemaDriftWatch.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,105 @@
+using System.Data.Common;
+
+namespace SqlSchemaDriftWatch;
+
+/// <summary>
+/// Reads a PostgreSQL schema from <c>information_schema.tables</c> and <c>pg_catalog</c>
+/// (<c>pg_attribute</c>, <c>pg_attrdef</c>, <c>pg_index</c>). Types are rendered with <c>format_type</c>,
+/// which matches the store types the Npgsql provider writes into the model.
+/// </summary>
+public sealed class PostgresSchemaReader : CatalogSchemaReader
+{
+    internal const string TablesSql = """
+        SELECT table_schema, table_name
+        FROM information_schema.tables
+        WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema')
+        ORDER BY table_schema, table_name
+        """;
+
+    internal const string ColumnsSql = """
+        SELECT n.nspname, c.relname, a.attname, format_type(a.atttypid, a.atttypmod),
+               NOT a.attnotnull, pg_get_expr(d.adbin, d.adrelid), a.attidentity <> ''
+        FROM pg_attribute a
+        JOIN pg_class c ON c.oid = a.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+        WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped
+          AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'
+        ORDER BY n.nspname, c.relname, a.attnum
+        """;
+
+    internal const string IndexesSql = """
+        SELECT n.nspname, t.relname, i.relname, ix.indisunique, ix.indisprimary,
+               ARRAY(SELECT a.attname FROM unnest(ix.indkey) WITH ORDINALITY AS k(attnum, ord)
+                     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
+                     ORDER BY k.ord)::text[]
+        FROM pg_index ix
+        JOIN pg_class i ON i.oid = ix.indexrelid
+        JOIN pg_class t ON t.oid = ix.indrelid
+        JOIN pg_namespace n ON n.oid = t.relnamespace
+        WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'
+        ORDER BY n.nspname, t.relname, i.relname
+        """;
+
+    public override SqlDialect Dialect => SqlDialect.PostgreSql;
+
+    public override async Task<CatalogDump> DumpAsync(DbConnection connection, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        await DatabaseSchemaReaders.EnsureOpenAsync(connection, cancellationToken).ConfigureAwait(false);
+        var dump = new CatalogDump { Dialect = SqlDialect.PostgreSql };
+
+        foreach (var row in await DatabaseSchemaReaders.QueryAsync(connection, TablesSql, cancellationToken).ConfigureAwait(false))
+        {
+            dump.Tables.Add(new CatalogTable(CatalogDump.Text(row[0]), CatalogDump.Text(row[1])));
+        }
+
+        foreach (var row in await DatabaseSchemaReaders.QueryAsync(connection, ColumnsSql, cancellationToken).ConfigureAwait(false))
+        {
+            dump.Columns.Add(new CatalogColumn(
+                CatalogDump.Text(row[0]),
+                CatalogDump.Text(row[1]),
+                CatalogDump.Text(row[2]),
+                CatalogDump.Text(row[3]),
+                CatalogDump.Flag(row[4]),
+                CatalogDump.NullableText(row[5]),
+                CatalogDump.Flag(row[6])));
+        }
+
+        foreach (var row in await DatabaseSchemaReaders.QueryAsync(connection, IndexesSql, cancellationToken).ConfigureAwait(false))
+        {
+            var columns = row[5] switch
+            {
+                string[] array => array.ToList(),
+                IEnumerable<object> items => items.Select(CatalogDump.Text).ToList(),
+                string text => text.Trim('{', '}').Split(',', StringSplitOptions.RemoveEmptyEntries).ToList(),
+                _ => [],
+            };
+            dump.Indexes.Add(new CatalogIndex(
+                CatalogDump.Text(row[0]),
+                CatalogDump.Text(row[1]),
+                CatalogDump.Text(row[2]),
+                CatalogDump.Flag(row[3]),
+                CatalogDump.Flag(row[4]),
+                columns));
+        }
+
+        return dump;
+    }
+
+    protected override bool IsSystemSchema(string schema) =>
+        schema is "pg_catalog" or "information_schema" || schema.StartsWith("pg_toast", StringComparison.Ordinal);
+
+    protected override string FormatType(CatalogColumn column) => column.DataType;
+
+    protected override string? FormatDefault(CatalogColumn column)
+    {
+        // serial columns are backed by a sequence default; EF models them as identity columns without a default.
+        if (column.Default is not null && column.Default.StartsWith("nextval(", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return column.Default;
+    }
+}
