@@ -67,6 +67,61 @@ public class ReportAndCliTests
     }
 
     [Fact]
+    public void Table_EscapesControlCharactersFromDatabaseNames()
+    {
+        var result = new DriftCheckResult(
+            SqlDialect.PostgreSql,
+            [new DriftItem(DriftKind.ExtraTable, DriftSeverity.Warning, "public.x\n::error::pwned", "bad \u001b[2J default\r\n")],
+            []);
+        var writer = new StringWriter();
+        DriftReportWriter.WriteTable(result, writer);
+        var output = writer.ToString();
+
+        Assert.Contains(@"public.x\n::error::pwned", output, StringComparison.Ordinal);
+        Assert.Contains("\\u001B[2J", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("\u001b", output, StringComparison.Ordinal);
+        Assert.All(output.Split('\n'), line => Assert.False(line.StartsWith("::", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Table_ColumnsStayAlignedAfterEscaping()
+    {
+        var result = new DriftCheckResult(
+            SqlDialect.PostgreSql,
+            [
+                new DriftItem(DriftKind.ExtraTable, DriftSeverity.Warning, "public.a\nb", "first"),
+                new DriftItem(DriftKind.MissingTable, DriftSeverity.Error, "public.orders", "second"),
+            ],
+            []);
+        var writer = new StringWriter();
+        DriftReportWriter.WriteTable(result, writer);
+        var lines = writer.ToString().Split('\n');
+
+        var kindColumn = lines[0].IndexOf("KIND", StringComparison.Ordinal);
+        Assert.True(kindColumn > 0);
+        Assert.Equal("MissingTable", lines[2].Substring(kindColumn, "MissingTable".Length));
+        Assert.Equal("ExtraTable", lines[3].Substring(kindColumn, "ExtraTable".Length));
+        Assert.Equal(string.Empty, lines[4].TrimEnd('\r'));
+    }
+
+    [Fact]
+    public void Table_FooterCountsInfoItemsWhenPresent()
+    {
+        var result = new DriftCheckResult(
+            SqlDialect.PostgreSql,
+            [
+                new DriftItem(DriftKind.ExtraColumn, DriftSeverity.Error, "public.a.x", "e"),
+                new DriftItem(DriftKind.ExtraTable, DriftSeverity.Warning, "public.b", "w"),
+                new DriftItem(DriftKind.PendingModelChanges, DriftSeverity.Info, "public.c", "i"),
+            ],
+            []);
+        var writer = new StringWriter();
+        DriftReportWriter.WriteTable(result, writer);
+
+        Assert.Contains("3 drift item(s): 1 error(s), 1 warning(s), 1 info(s), 0 ignored.", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void CliArguments_ParsesBothOptionStyles()
     {
         var args = CliArguments.Parse(["check", "--assembly", "App.dll", "--context=AppDb", "--fail-on", "warning"]);

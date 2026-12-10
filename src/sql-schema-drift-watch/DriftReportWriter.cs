@@ -57,7 +57,7 @@ public static class DriftReportWriter
         var rows = result.Items
             .OrderByDescending(i => i.Severity)
             .ThenBy(i => i.ObjectPath, StringComparer.OrdinalIgnoreCase)
-            .Select(i => new[] { i.Severity.ToString().ToLowerInvariant(), i.Kind.ToString(), i.ObjectPath, i.Message })
+            .Select(i => new[] { i.Severity.ToString().ToLowerInvariant(), i.Kind.ToString(), Escape(i.ObjectPath), Escape(i.Message) })
             .ToList();
 
         var widths = new int[3];
@@ -78,8 +78,10 @@ public static class DriftReportWriter
 
         var errors = result.Items.Count(i => i.Severity == DriftSeverity.Error);
         var warnings = result.Items.Count(i => i.Severity == DriftSeverity.Warning);
+        var infos = result.Items.Count(i => i.Severity == DriftSeverity.Info);
+        var infoPart = infos > 0 ? $", {infos} info(s)" : string.Empty;
         writer.WriteLine();
-        writer.WriteLine($"{result.Items.Count} drift item(s): {errors} error(s), {warnings} warning(s), {result.Ignored.Count} ignored.");
+        writer.WriteLine($"{result.Items.Count} drift item(s): {errors} error(s), {warnings} warning(s){infoPart}, {result.Ignored.Count} ignored.");
     }
 
     public static void WriteJson(DriftCheckResult result, TextWriter writer)
@@ -159,6 +161,39 @@ public static class DriftReportWriter
     }
 
     public static string RuleId(DriftKind kind) => "SD" + ((int)kind + 1).ToString("000", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string Escape(string value)
+    {
+        var sb = new System.Text.StringBuilder(value.Length);
+        foreach (var ch in value)
+        {
+            switch (ch)
+            {
+                case '\n':
+                    sb.Append("\\n");
+                    break;
+                case '\r':
+                    sb.Append("\\r");
+                    break;
+                case '\t':
+                    sb.Append("\\t");
+                    break;
+                default:
+                    if (char.IsControl(ch) || ch is '\u2028' or '\u2029')
+                    {
+                        sb.Append("\\u").Append(((int)ch).ToString("X4", System.Globalization.CultureInfo.InvariantCulture));
+                    }
+                    else
+                    {
+                        sb.Append(ch);
+                    }
+
+                    break;
+            }
+        }
+
+        return sb.ToString();
+    }
 
     private static JsonObject ItemJson(DriftItem item) => new()
     {
