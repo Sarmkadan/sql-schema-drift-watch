@@ -29,11 +29,26 @@ public static class DriftCheck
         var reader = DatabaseSchemaReaders.For(expected.Dialect);
         var actual = await reader.ReadAsync(connection ?? context.Database.GetDbConnection(), cancellationToken).ConfigureAwait(false);
 
-        var items = new List<DriftItem>(new SchemaComparer().Compare(expected, actual));
+        var items = new List<DriftItem>(CreateComparer(context).Compare(expected, actual));
         items.AddRange(CheckSnapshot(context));
 
         var (reported, ignored) = (ignoreRules ?? IgnoreRules.Empty).Apply(items);
         return new DriftCheckResult(expected.Dialect, reported, ignored);
+    }
+
+    /// <summary>
+    /// Creates a comparer that also treats the context's configured migrations history table as infrastructure.
+    /// </summary>
+    private static SchemaComparer CreateComparer(DbContext context)
+    {
+        var comparer = new SchemaComparer();
+        var historyTable = RelationalOptionsExtension.Extract(context.GetService<IDbContextOptions>()).MigrationsHistoryTableName;
+        if (!string.IsNullOrEmpty(historyTable))
+        {
+            comparer.InfrastructureTables.Add(historyTable);
+        }
+
+        return comparer;
     }
 
     /// <summary>
