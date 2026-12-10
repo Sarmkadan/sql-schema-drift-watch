@@ -28,7 +28,7 @@ public static class Program
           --output-dir <dir>           Migrations folder of the project
           --namespace <ns>             Namespace for the migration (default: the snapshot's)
 
-        Exit codes: 0 clean, 1 drift at or above --fail-on, 2 usage or runtime error.
+        Exit codes: 0 clean, 1 drift at or above --fail-on, 2 usage or runtime error, 130 cancelled.
         """;
 
     public static async Task<int> Main(string[] args)
@@ -69,6 +69,27 @@ public static class Program
         catch (Exception ex) when (ex is FormatException or InvalidOperationException or NotSupportedException or IOException or System.Data.Common.DbException)
         {
             await Console.Error.WriteLineAsync($"schema-drift: {ex.Message}");
+            return DriftOutcome.UsageError;
+        }
+        catch (OperationCanceledException)
+        {
+            await Console.Error.WriteLineAsync("schema-drift: cancelled.");
+            return 130;
+        }
+        catch (Exception ex)
+        {
+            var inner = ex;
+            while (inner is TargetInvocationException { InnerException: not null } or AggregateException { InnerExceptions.Count: 1 })
+            {
+                inner = inner is TargetInvocationException target ? target.InnerException! : ((AggregateException)inner).InnerExceptions[0];
+            }
+
+            await Console.Error.WriteLineAsync($"schema-drift: {inner.GetType().Name}: {inner.Message}");
+            if (Environment.GetEnvironmentVariable("SCHEMA_DRIFT_DEBUG") == "1")
+            {
+                await Console.Error.WriteLineAsync(ex.ToString());
+            }
+
             return DriftOutcome.UsageError;
         }
     }

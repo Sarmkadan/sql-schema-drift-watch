@@ -3,6 +3,7 @@ using SqlSchemaDriftWatch.Cli;
 
 namespace SqlSchemaDriftWatch.Tests;
 
+[Collection(ConsoleRedirectGroup.Name)]
 public class ReportAndCliTests
 {
     private static DriftCheckResult Sample() => new(
