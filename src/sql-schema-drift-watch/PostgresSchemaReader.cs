@@ -94,6 +94,8 @@ public sealed class PostgresSchemaReader : CatalogSchemaReader
         return dump;
     }
 
+    protected override StringComparer IdentifierComparer => StringComparer.Ordinal;
+
     protected override bool IsSystemSchema(string schema) =>
         schema is "pg_catalog" or "information_schema" || schema.StartsWith("pg_toast", StringComparison.Ordinal);
 

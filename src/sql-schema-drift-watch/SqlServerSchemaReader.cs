@@ -84,6 +84,8 @@ public sealed class SqlServerSchemaReader : CatalogSchemaReader
         return dump;
     }
 
+    protected override StringComparer IdentifierComparer => StringComparer.OrdinalIgnoreCase;
+
     protected override bool IsSystemSchema(string schema) => schema is "sys" or "INFORMATION_SCHEMA";
 
     /// <summary>

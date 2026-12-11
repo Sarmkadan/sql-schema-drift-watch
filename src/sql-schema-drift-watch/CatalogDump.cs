@@ -171,7 +171,7 @@ public abstract class CatalogSchemaReader : IDatabaseSchemaReader
     {
         ArgumentNullException.ThrowIfNull(dump);
         var model = new SchemaModel(Dialect);
-        var byKey = new Dictionary<string, SchemaTable>(StringComparer.OrdinalIgnoreCase);
+        var byKey = new Dictionary<(string Schema, string Table), SchemaTable>(new TableKeyComparer(IdentifierComparer));
 
         foreach (var table in dump.Tables)
         {
@@ -180,12 +180,12 @@ public abstract class CatalogSchemaReader : IDatabaseSchemaReader
                 continue;
             }
 
-            byKey[$"{table.Schema}.{table.Name}"] = model.AddTable(table.Schema, table.Name);
+            byKey[(table.Schema, table.Name)] = model.AddTable(table.Schema, table.Name);
         }
 
         foreach (var column in dump.Columns)
         {
-            if (!byKey.TryGetValue($"{column.Schema}.{column.Table}", out var table))
+            if (!byKey.TryGetValue((column.Schema, column.Table), out var table))
             {
                 continue;
             }
@@ -195,7 +195,7 @@ public abstract class CatalogSchemaReader : IDatabaseSchemaReader
 
         foreach (var index in dump.Indexes)
         {
-            if (index.IsPrimary || !byKey.TryGetValue($"{index.Schema}.{index.Table}", out var table))
+            if (index.IsPrimary || !byKey.TryGetValue((index.Schema, index.Table), out var table))
             {
                 continue;
             }
@@ -206,10 +206,25 @@ public abstract class CatalogSchemaReader : IDatabaseSchemaReader
         return model;
     }
 
+    /// <summary>
+    /// Compares schema and table names when matching catalog rows to tables. Ordinal for dialects with
+    /// case-sensitive quoted identifiers, OrdinalIgnoreCase for dialects whose default collation is case-insensitive.
+    /// </summary>
+    protected virtual StringComparer IdentifierComparer => StringComparer.OrdinalIgnoreCase;
+
     protected abstract bool IsSystemSchema(string schema);
 
     protected abstract string FormatType(CatalogColumn column);
 
     protected virtual string? FormatDefault(CatalogColumn column) => column.Default;
+
+    private sealed class TableKeyComparer(StringComparer comparer) : IEqualityComparer<(string Schema, string Table)>
+    {
+        public bool Equals((string Schema, string Table) x, (string Schema, string Table) y) =>
+            comparer.Equals(x.Schema, y.Schema) && comparer.Equals(x.Table, y.Table);
+
+        public int GetHashCode((string Schema, string Table) obj) =>
+            HashCode.Combine(comparer.GetHashCode(obj.Schema), comparer.GetHashCode(obj.Table));
+    }
 }
 
