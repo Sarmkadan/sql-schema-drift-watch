@@ -160,7 +160,7 @@ public static partial class SqlNormalizer
         }
         while (text != previous);
 
-        if (string.Equals(text, "null", StringComparison.OrdinalIgnoreCase))
+        if (text.Length == 0 || string.Equals(text, "null", StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }
