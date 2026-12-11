@@ -81,6 +81,70 @@ public class IgnoreRulesTests
     }
 
     [Fact]
+    public void Parse_ComplexKey_ThrowsFormatExceptionWithLine()
+    {
+        var ex = Assert.Throws<FormatException>(() => IgnoreRules.Parse("ignore:\n  - ? [a, b]\n    : c"));
+
+        Assert.Contains("line 2", ex.Message);
+    }
+
+    [Fact]
+    public void Parse_MultiDocumentStream_ThrowsFormatException()
+    {
+        var ex = Assert.Throws<FormatException>(() => IgnoreRules.Parse("ignore:\n  - x\n---\nignore:\n  - y\n"));
+
+        Assert.Contains("single YAML document", ex.Message);
+    }
+
+    private static readonly string[] FuzzBases =
+    [
+        "ignore:\n  - \"dbo.__RefactorLog\"\n",
+        "ignore:\n  - pattern: \"*.*.IX_dba_*\"\n    kinds: [ExtraIndex]\n    reason: DBA indexes\n",
+        "ignore: []\n",
+    ];
+
+    private static string Mutate(string text, Random rnd)
+    {
+        const string inserts = ":-?[{&*|\t\n";
+        var op = rnd.Next(3);
+        if (op == 0 && text.Length > 0)
+        {
+            return text.Remove(rnd.Next(text.Length), 1);
+        }
+
+        if (op == 1)
+        {
+            return text.Insert(rnd.Next(text.Length + 1), inserts[rnd.Next(inserts.Length)].ToString());
+        }
+
+        var lines = text.Split('\n');
+        var index = rnd.Next(lines.Length);
+        return string.Join('\n', lines.Take(index + 1).Concat(lines.Skip(index)));
+    }
+
+    [Fact]
+    public void Parse_MutatedYaml_OnlyThrowsFormatException()
+    {
+        for (var seed = 1; seed <= 300; seed++)
+        {
+            var rnd = new Random(seed);
+            var text = Mutate(FuzzBases[rnd.Next(FuzzBases.Length)], rnd);
+
+            try
+            {
+                IgnoreRules.Parse(text);
+            }
+            catch (FormatException)
+            {
+            }
+            catch (Exception ex)
+            {
+                Assert.Fail($"Seed {seed}: expected FormatException but got {ex.GetType().FullName}: {ex.Message}\nMutated text:\n{text}");
+            }
+        }
+    }
+
+    [Fact]
     public void Parse_SingleScalarKind_IsAccepted()
     {
         var rules = IgnoreRules.Parse("""

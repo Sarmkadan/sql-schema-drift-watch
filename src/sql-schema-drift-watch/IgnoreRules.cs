@@ -38,6 +38,16 @@ public sealed class IgnoreRules
         {
             throw new FormatException($"Ignore file is not valid YAML: {ex.Message}", ex);
         }
+        catch (InvalidOperationException ex)
+        {
+            // YamlDotNet's scanner can fail its own state checks on some malformed flow collections.
+            throw new FormatException("Ignore file is not valid YAML.", ex);
+        }
+
+        if (stream.Documents.Count > 1)
+        {
+            throw new FormatException("Ignore file must contain a single YAML document.");
+        }
 
         if (stream.Documents.Count == 0 || stream.Documents[0].RootNode is YamlScalarNode { Value: null or "" })
         {
