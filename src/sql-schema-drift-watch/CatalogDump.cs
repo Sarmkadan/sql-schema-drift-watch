@@ -145,7 +145,8 @@ public sealed record CatalogColumn(
     bool IsIdentity = false,
     int? MaxLength = null,
     int? Precision = null,
-    int? Scale = null);
+    int? Scale = null,
+    bool IsGenerated = false);
 
 public sealed record CatalogIndex(string Schema, string Table, string Name, bool IsUnique, bool IsPrimary, List<string> Columns, string? Filter = null);
 
@@ -190,7 +191,7 @@ public abstract class CatalogSchemaReader : IDatabaseSchemaReader
                 continue;
             }
 
-            table.Columns.Add(new SchemaColumn(column.Name, FormatType(column), column.IsNullable, FormatDefault(column), column.IsIdentity));
+            table.Columns.Add(new SchemaColumn(column.Name, FormatType(column), column.IsNullable, FormatDefault(column), column.IsIdentity, column.IsGenerated));
         }
 
         foreach (var index in dump.Indexes)

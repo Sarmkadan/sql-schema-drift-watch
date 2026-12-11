@@ -80,13 +80,18 @@ public sealed class SchemaComparer
                     NullText(column.IsNullable), NullText(liveColumn.IsNullable)));
             }
 
-            var expectedDefault = SqlNormalizer.NormalizeDefault(dialect, column.DefaultSql);
-            var actualDefault = SqlNormalizer.NormalizeDefault(dialect, liveColumn.DefaultSql);
-            if (!string.Equals(expectedDefault, actualDefault, StringComparison.Ordinal) && !(liveColumn.IsIdentity && expectedDefault is null))
+            // A generated column's expression is stored as its default in the database; the model keeps it in
+            // the computed column SQL instead, so the two are not comparable.
+            if (!column.IsGenerated && !liveColumn.IsGenerated)
             {
-                items.Add(new DriftItem(DriftKind.DefaultValueMismatch, DriftSeverity.Warning, path,
-                    $"Column {path} has default {actualDefault ?? "(none)"}, the model expects {expectedDefault ?? "(none)"}.",
-                    expectedDefault, actualDefault));
+                var expectedDefault = SqlNormalizer.NormalizeDefault(dialect, column.DefaultSql);
+                var actualDefault = SqlNormalizer.NormalizeDefault(dialect, liveColumn.DefaultSql);
+                if (!string.Equals(expectedDefault, actualDefault, StringComparison.Ordinal) && !(liveColumn.IsIdentity && expectedDefault is null))
+                {
+                    items.Add(new DriftItem(DriftKind.DefaultValueMismatch, DriftSeverity.Warning, path,
+                        $"Column {path} has default {actualDefault ?? "(none)"}, the model expects {expectedDefault ?? "(none)"}.",
+                        expectedDefault, actualDefault));
+                }
             }
         }
 

@@ -67,7 +67,7 @@ public sealed class SchemaTable
 /// <summary>
 /// A column. <see cref="StoreType"/> is the raw provider type as written by EF Core or reported by the catalog.
 /// </summary>
-public sealed record SchemaColumn(string Name, string StoreType, bool IsNullable, string? DefaultSql, bool IsIdentity = false);
+public sealed record SchemaColumn(string Name, string StoreType, bool IsNullable, string? DefaultSql, bool IsIdentity = false, bool IsGenerated = false);
 
 /// <summary>
 /// A secondary index or unique constraint, with key columns in key order. <see cref="Filter"/> is the

@@ -39,7 +39,8 @@ public static class ModelSchemaReader
             var target = schema.AddTable(table.Schema, table.Name);
             foreach (var column in table.Columns.OrderBy(c => c.Order ?? int.MaxValue))
             {
-                target.Columns.Add(new SchemaColumn(column.Name, column.StoreType, column.IsNullable, DefaultSqlOf(column)));
+                target.Columns.Add(new SchemaColumn(column.Name, column.StoreType, column.IsNullable, DefaultSqlOf(column),
+                    IsGenerated: !string.IsNullOrWhiteSpace(column.ComputedColumnSql)));
             }
 
             foreach (var index in table.Indexes)

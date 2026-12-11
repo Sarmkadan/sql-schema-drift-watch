@@ -21,7 +21,7 @@ public sealed class PostgresSchemaReader : CatalogSchemaReader
 
     internal const string ColumnsSql = """
         SELECT n.nspname, c.relname, a.attname, format_type(a.atttypid, a.atttypmod),
-               NOT a.attnotnull, pg_get_expr(d.adbin, d.adrelid), a.attidentity <> ''
+               NOT a.attnotnull, pg_get_expr(d.adbin, d.adrelid), a.attidentity <> '', a.attgenerated <> ''
         FROM pg_attribute a
         JOIN pg_class c ON c.oid = a.attrelid
         JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -69,7 +69,8 @@ public sealed class PostgresSchemaReader : CatalogSchemaReader
                 CatalogDump.Text(row[3]),
                 CatalogDump.Flag(row[4]),
                 CatalogDump.NullableText(row[5]),
-                CatalogDump.Flag(row[6])));
+                CatalogDump.Flag(row[6]),
+                IsGenerated: CatalogDump.Flag(row[7])));
         }
 
         foreach (var row in await DatabaseSchemaReaders.QueryAsync(connection, IndexesSql, cancellationToken).ConfigureAwait(false))
