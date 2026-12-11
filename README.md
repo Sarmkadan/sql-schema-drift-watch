@@ -62,6 +62,13 @@ warning   ExtraIndex          public.orders.ix_hot_total  Index public.orders.ix
 2 drift item(s): 1 error(s), 1 warning(s), 0 ignored.
 ```
 
+Prefer the `SCHEMA_DRIFT_CONNECTION` environment variable over `--connection` in CI: a password on the command line is visible in the process list and in logs that echo commands. An explicit `--connection` takes precedence when both are set; when neither is set, the context's own connection string is used.
+
+```bash
+export SCHEMA_DRIFT_CONNECTION="Host=prod-replica;Database=shop;Username=readonly;Password=$DB_PASSWORD"
+schema-drift check --assembly src/Shop/bin/Release/net10.0/Shop.dll --context ShopDb --ignore schema-drift.yml
+```
+
 The context is created the same way `dotnet ef` does it (an `IDesignTimeDbContextFactory`, the application host, or a parameterless constructor). The tool connects through the application's own database provider, so no drivers are bundled.
 
 Options:

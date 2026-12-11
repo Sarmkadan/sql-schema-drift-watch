@@ -13,6 +13,7 @@ namespace SqlSchemaDriftWatch.Cli;
 public static class ContextLoader
 {
     private const string EntityFrameworkCoreAssembly = "Microsoft.EntityFrameworkCore";
+    private const string ConnectionEnvironmentVariable = "SCHEMA_DRIFT_CONNECTION";
 
     public static DbContext Create(string assemblyPath, string contextName, string? startupAssemblyPath, string? connectionString)
     {
@@ -26,14 +27,49 @@ public static class ContextLoader
 
         var contextType = FindContextType(assembly, contextName);
 
-        var context = (DbContext)DbContextActivator.CreateInstance(contextType, startup, reportHandler: null, args: []);
-        if (connectionString is not null)
+        DbContext context;
+        try
         {
-            context.Database.SetConnectionString(connectionString);
+            context = (DbContext)DbContextActivator.CreateInstance(contextType, startup, reportHandler: null, args: []);
+        }
+        catch (OperationException ex)
+        {
+            throw CannotCreateContext(contextType, ex.Message, ex);
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is not null)
+        {
+            throw CannotCreateContext(contextType, ex.InnerException.Message, ex);
+        }
+
+        var resolvedConnectionString = ResolveConnectionString(connectionString, Environment.GetEnvironmentVariable);
+        if (resolvedConnectionString is not null)
+        {
+            context.Database.SetConnectionString(resolvedConnectionString);
         }
 
         return context;
     }
+
+    /// <summary>
+    /// Picks the connection string for the live database: the explicit value when it is not blank, otherwise the
+    /// <c>SCHEMA_DRIFT_CONNECTION</c> environment variable when it is not blank, otherwise null (the context's own
+    /// connection string is kept). Blank means null, empty, or whitespace only; the value is returned unmodified.
+    /// </summary>
+    public static string? ResolveConnectionString(string? explicitValue, Func<string, string?> getEnvironmentVariable)
+    {
+        ArgumentNullException.ThrowIfNull(getEnvironmentVariable);
+
+        if (!string.IsNullOrWhiteSpace(explicitValue))
+        {
+            return explicitValue;
+        }
+
+        var fromEnvironment = getEnvironmentVariable(ConnectionEnvironmentVariable);
+        return string.IsNullOrWhiteSpace(fromEnvironment) ? null : fromEnvironment;
+    }
+
+    private static InvalidOperationException CannotCreateContext(Type contextType, string reason, Exception inner) =>
+        new($"Could not create DbContext '{contextType.FullName}': {reason} Add an IDesignTimeDbContextFactory<{contextType.Name}> to the application or pass --startup-assembly.", inner);
 
     public static Type FindContextType(Assembly assembly, string contextName)
     {

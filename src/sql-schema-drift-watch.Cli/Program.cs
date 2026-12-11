@@ -15,7 +15,7 @@ public static class Program
           schema-drift adopt --assembly App.dll --context AppDb --name AdoptHotfix --output-dir Migrations [options]
 
         Common options:
-          --connection <string>        Live database connection string (default: the context's own)
+          --connection <string>        Live database connection string (default: $SCHEMA_DRIFT_CONNECTION, then the context's own)
           --startup-assembly <path>    Assembly that hosts the design-time factory or app host
           --ignore <file.yml>          YAML ignore rules for DBA-owned objects
 
