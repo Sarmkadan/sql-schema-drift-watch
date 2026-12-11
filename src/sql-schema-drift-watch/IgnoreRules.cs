@@ -218,7 +218,7 @@ public sealed class IgnoreRule
 
     private static string GlobToRegex(string glob)
     {
-        var sb = new StringBuilder("^");
+        var sb = new StringBuilder(@"\A");
         for (var i = 0; i < glob.Length; i++)
         {
             var c = glob[i];
@@ -241,6 +241,6 @@ public sealed class IgnoreRule
             }
         }
 
-        return sb.Append('$').ToString();
+        return sb.Append(@"\z").ToString();
     }
 }
