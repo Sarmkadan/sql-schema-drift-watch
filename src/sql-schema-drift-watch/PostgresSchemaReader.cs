@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text;
 
 namespace SqlSchemaDriftWatch;
 
@@ -79,7 +80,7 @@ public sealed class PostgresSchemaReader : CatalogSchemaReader
             {
                 string[] array => array.ToList(),
                 IEnumerable<object> items => items.Select(CatalogDump.Text).ToList(),
-                string text => text.Trim('{', '}').Split(',', StringSplitOptions.RemoveEmptyEntries).ToList(),
+                string text => ParseTextArray(text),
                 _ => [],
             };
             dump.Indexes.Add(new CatalogIndex(
@@ -93,6 +94,160 @@ public sealed class PostgresSchemaReader : CatalogSchemaReader
         }
 
         return dump;
+    }
+
+    /// <summary>
+    /// Parses the textual form of a one-dimensional PostgreSQL array (<c>{a,"b,c"}</c>). Elements are
+    /// separated by commas, surrounding whitespace of unquoted elements is dropped, double-quoted elements
+    /// keep their content verbatim (including commas, spaces and braces) and accept <c>\"</c> and <c>\\</c>
+    /// escapes. An unquoted <c>NULL</c> element is skipped; a quoted <c>"NULL"</c> is a regular name.
+    /// </summary>
+    /// <param name="text">Array literal, with or without the outer braces. Must not be <see langword="null"/>.</param>
+    /// <returns>Element values in input order; an empty list for <c>{}</c> or blank input.</returns>
+    /// <exception cref="FormatException">The literal has an unterminated quote, a missing closing brace, or an empty element.</exception>
+    internal static List<string> ParseTextArray(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        var source = text.Trim();
+        var start = 0;
+        var end = source.Length;
+        if (source.StartsWith('{'))
+        {
+            if (!source.EndsWith('}'))
+            {
+                throw new FormatException("Malformed array literal: missing closing brace.");
+            }
+
+            start = 1;
+            end = source.Length - 1;
+        }
+
+        var items = new List<string>();
+        var i = SkipWhitespace(source, start, end);
+        if (i == end)
+        {
+            return items;
+        }
+
+        while (true)
+        {
+            i = SkipWhitespace(source, i, end);
+            if (i < end && source[i] == '"')
+            {
+                var (value, next) = ReadQuotedElement(source, i + 1, end);
+                items.Add(value);
+                i = next;
+            }
+            else
+            {
+                var (value, escaped, next) = ReadUnquotedElement(source, i, end);
+                // an unquoted NULL is the SQL null marker, not a name
+                if (escaped || !value.Equals("NULL", StringComparison.OrdinalIgnoreCase))
+                {
+                    items.Add(value);
+                }
+
+                i = next;
+            }
+
+            i = SkipWhitespace(source, i, end);
+            if (i == end)
+            {
+                return items;
+            }
+
+            if (source[i] != ',')
+            {
+                throw new FormatException($"Malformed array literal: unexpected '{source[i]}' at position {i}.");
+            }
+
+            i++;
+        }
+    }
+
+    private static int SkipWhitespace(string source, int index, int end)
+    {
+        while (index < end && char.IsWhiteSpace(source[index]))
+        {
+            index++;
+        }
+
+        return index;
+    }
+
+    private static (string Value, int Next) ReadQuotedElement(string source, int index, int end)
+    {
+        var builder = new StringBuilder();
+        while (index < end)
+        {
+            var c = source[index];
+            if (c == '\\')
+            {
+                if (index + 1 >= end)
+                {
+                    break;
+                }
+
+                builder.Append(source[index + 1]);
+                index += 2;
+            }
+            else if (c == '"')
+            {
+                return (builder.ToString(), index + 1);
+            }
+            else
+            {
+                builder.Append(c);
+                index++;
+            }
+        }
+
+        throw new FormatException("Malformed array literal: unterminated quoted element.");
+    }
+
+    private static (string Value, bool Escaped, int Next) ReadUnquotedElement(string source, int index, int end)
+    {
+        var builder = new StringBuilder();
+        var significant = 0;
+        var escaped = false;
+        while (index < end && source[index] != ',')
+        {
+            var c = source[index];
+            if (c == '\\')
+            {
+                index++;
+                if (index >= end)
+                {
+                    throw new FormatException("Malformed array literal: dangling escape character.");
+                }
+
+                escaped = true;
+                builder.Append(source[index]);
+                significant = builder.Length;
+            }
+            else if (c == '"')
+            {
+                throw new FormatException("Malformed array literal: quote inside unquoted element.");
+            }
+            else
+            {
+                builder.Append(c);
+                if (!char.IsWhiteSpace(c))
+                {
+                    significant = builder.Length;
+                }
+            }
+
+            index++;
+        }
+
+        if (significant == 0)
+        {
+            throw new FormatException("Malformed array literal: empty element.");
+        }
+
+        return (builder.ToString(0, significant), escaped, index);
     }
 
     protected override StringComparer IdentifierComparer => StringComparer.Ordinal;
