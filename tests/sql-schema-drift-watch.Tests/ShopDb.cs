@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
 
 namespace SqlSchemaDriftWatch.Tests;
 
@@ -51,6 +52,16 @@ public sealed class ShopDb(DbContextOptions<ShopDb> options) : DbContext(options
             e.HasOne(o => o.Customer).WithMany(c => c.Orders).HasForeignKey(o => o.CustomerId);
         });
     }
+}
+
+/// <summary>
+/// Lets the CLI create <see cref="ShopDb"/> the way <c>dotnet ef</c> does. The placeholder connection is never opened;
+/// callers pass the real connection string through <c>--connection</c>.
+/// </summary>
+public sealed class ShopDbDesignTimeFactory : IDesignTimeDbContextFactory<ShopDb>
+{
+    public ShopDb CreateDbContext(string[] args) =>
+        new(new DbContextOptionsBuilder<ShopDb>().UseSqlite("Data Source=schema-drift-placeholder.db").Options);
 }
 
 /// <summary>
