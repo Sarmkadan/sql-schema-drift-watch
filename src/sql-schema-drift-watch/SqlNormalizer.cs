@@ -23,10 +23,14 @@ public static partial class SqlNormalizer
         ["decimal"] = "numeric",
         ["float8"] = "double precision",
         ["float4"] = "real",
-        ["timestamptz"] = "timestamp with time zone",
-        ["timestamp"] = "timestamp without time zone",
-        ["timetz"] = "time with time zone",
-        ["time"] = "time without time zone",
+    };
+
+    private static readonly Dictionary<string, string> _postgresTimeBases = new(StringComparer.Ordinal)
+    {
+        ["timestamp"] = "timestamp",
+        ["timestamptz"] = "timestamp",
+        ["time"] = "time",
+        ["timetz"] = "time",
     };
 
     private static readonly Dictionary<string, string> _sqlServerAliases = new(StringComparer.Ordinal)
@@ -46,6 +50,11 @@ public static partial class SqlNormalizer
     {
         var text = WhitespaceRegex().Replace(storeType.Trim().ToLowerInvariant(), " ");
         text = SpaceAroundPunctuationRegex().Replace(text, "$1");
+        if (dialect == SqlDialect.PostgreSql)
+        {
+            text = PostgresPublicSchemaRegex().Replace(text, string.Empty);
+            text = PostgresQuotedIdentifierRegex().Replace(text, "$1");
+        }
 
         var match = TypeShapeRegex().Match(text);
         if (!match.Success)
@@ -66,7 +75,16 @@ public static partial class SqlNormalizer
                     baseName = baseName[..^2];
                 }
 
-                if (_postgresAliases.TryGetValue(baseName, out var pgAlias))
+                if (_postgresTimeBases.TryGetValue(baseName, out var pgTimeBase))
+                {
+                    // The time zone clause sits in the suffix (the lazy base group never absorbs it),
+                    // so the alias is chosen from the base and the clause, keeping precision in args.
+                    var zone = PostgresTimeZoneRegex().Match(suffix);
+                    var withZone = zone.Success ? zone.Groups["zone"].Value == "with" : baseName is "timestamptz" or "timetz";
+                    suffix = (withZone ? " with time zone" : " without time zone") + suffix[zone.Length..];
+                    baseName = pgTimeBase;
+                }
+                else if (_postgresAliases.TryGetValue(baseName, out var pgAlias))
                 {
                     baseName = pgAlias;
                 }
@@ -184,8 +202,17 @@ public static partial class SqlNormalizer
     [GeneratedRegex(@"\s*([(),])\s*")]
     private static partial Regex SpaceAroundPunctuationRegex();
 
-    [GeneratedRegex(@"^(?<base>[a-z_][a-z0-9_ ]*?(\[\])?)(?<args>\([^)]*\))?(?<suffix>( with(out)? time zone)?(\[\])*)$")]
+    [GeneratedRegex(@"^(?<base>[a-z_][a-z0-9_ ]*?(\[\])?)(?<args>\([^)]*\))?(?<suffix>( ?with(out)? time zone)?(\[\])*)$")]
     private static partial Regex TypeShapeRegex();
+
+    [GeneratedRegex(@"^(?:""public""|public)\.")]
+    private static partial Regex PostgresPublicSchemaRegex();
+
+    [GeneratedRegex(@"""([a-z_][a-z0-9_ ]*)""")]
+    private static partial Regex PostgresQuotedIdentifierRegex();
+
+    [GeneratedRegex(@"^ ?(?<zone>with(?:out)?) time zone")]
+    private static partial Regex PostgresTimeZoneRegex();
 
     [GeneratedRegex(@"::[a-z_][a-z0-9_ ]*(\(\d+(,\s*\d+)?\))?(\[\])?$", RegexOptions.IgnoreCase)]
     private static partial Regex PostgresCastRegex();

@@ -15,6 +15,22 @@ public class SqlNormalizerTests
         Assert.Equal(expected, SqlNormalizer.NormalizeType(SqlDialect.PostgreSql, input));
 
     [Theory]
+    [InlineData("timestamp with time zone", "timestamp with time zone")]
+    [InlineData("timestamptz", "timestamp with time zone")]
+    [InlineData("timestamp(6) with time zone", "timestamp(6) with time zone")]
+    [InlineData("timestamptz(6)", "timestamp(6) with time zone")]
+    [InlineData("timestamp", "timestamp without time zone")]
+    [InlineData("timestamp without time zone", "timestamp without time zone")]
+    [InlineData("time with time zone", "time with time zone")]
+    [InlineData("timetz", "time with time zone")]
+    [InlineData("time", "time without time zone")]
+    [InlineData("public.\"MyEnum\"", "myenum")]
+    [InlineData("billing.status", "billing.status")]
+    [InlineData("timestamptz[]", "timestamp with time zone[]")]
+    public void NormalizeType_Postgres_TimeZoneAndQualifiedNames(string input, string expected) =>
+        Assert.Equal(expected, SqlNormalizer.NormalizeType(SqlDialect.PostgreSql, input));
+
+    [Theory]
     [InlineData("NVARCHAR(MAX)", "nvarchar(max)")]
     [InlineData("numeric(10,2)", "decimal(10,2)")]
     [InlineData("decimal", "decimal(18,0)")]
