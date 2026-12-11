@@ -91,8 +91,7 @@ public static class ContextLoader
             .Select(t => t!)
             .ToList();
 
-        var match = candidates.FirstOrDefault(t => string.Equals(t.FullName, contextName, StringComparison.Ordinal))
-            ?? candidates.SingleOrDefault(t => string.Equals(t.Name, contextName, StringComparison.Ordinal));
+        var match = MatchContextType(candidates, contextName, assembly);
         if (match is not null)
         {
             return match;
@@ -104,8 +103,46 @@ public static class ContextLoader
             throw loadFailure;
         }
 
-        var available = candidates.Count == 0 ? "none" : string.Join(", ", candidates.Select(t => t.FullName));
+        var available = candidates.Count == 0
+            ? "none"
+            : string.Join(", ", candidates.Select(t => t.FullName).OrderBy(n => n, StringComparer.Ordinal));
         throw new InvalidOperationException($"DbContext '{contextName}' not found in {assembly.GetName().Name}. Available: {available}.");
+    }
+
+    /// <summary>
+    /// Tries the name forms in order (full name, short name, full name with nested '+' written as '.'), first exact-case
+    /// and then case-insensitive. The first step with any match decides; more than one match in that step is an error.
+    /// Returns null when no candidate matches at all.
+    /// </summary>
+    private static Type? MatchContextType(IReadOnlyList<Type> candidates, string contextName, Assembly assembly)
+    {
+        Func<Type, string?>[] nameForms =
+        [
+            t => t.FullName,
+            t => t.Name,
+            t => t.FullName?.Replace('+', '.'),
+        ];
+
+        foreach (var comparison in new[] { StringComparison.Ordinal, StringComparison.OrdinalIgnoreCase })
+        {
+            foreach (var nameForm in nameForms)
+            {
+                var matches = candidates.Where(t => string.Equals(nameForm(t), contextName, comparison)).ToList();
+                if (matches.Count == 1)
+                {
+                    return matches[0];
+                }
+
+                if (matches.Count > 1)
+                {
+                    var fullNames = string.Join(", ", matches.Select(t => t.FullName).OrderBy(n => n, StringComparer.Ordinal));
+                    throw new InvalidOperationException(
+                        $"DbContext name '{contextName}' is ambiguous in {assembly.GetName().Name}. Use the full name: {fullNames}.");
+                }
+            }
+        }
+
+        return null;
     }
 
     private static string RequireFullPath(string path)
