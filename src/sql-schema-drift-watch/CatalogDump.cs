@@ -126,9 +126,44 @@ public sealed class CatalogDump
     {
         null => false,
         bool b => b,
-        string s => s is "1" or "t" or "true" or "YES" or "yes",
+        string s => ParseFlagText(s),
         _ => Convert.ToInt64(value, CultureInfo.InvariantCulture) != 0,
     };
+
+    private static readonly HashSet<string> _trueFlagWords = new(StringComparer.OrdinalIgnoreCase) { "t", "true", "y", "yes", "on" };
+
+    private static readonly HashSet<string> _falseFlagWords = new(StringComparer.OrdinalIgnoreCase) { "f", "false", "n", "no", "off" };
+
+    /// <summary>
+    /// Interprets text from a catalog row. Whitespace is trimmed; empty text is <c>false</c>; an integer is
+    /// true when non-zero; words are matched case-insensitively.
+    /// </summary>
+    /// <exception cref="FormatException">The trimmed text is not an integer or a known boolean word.</exception>
+    private static bool ParseFlagText(string text)
+    {
+        var s = text.Trim();
+        if (s.Length == 0)
+        {
+            return false;
+        }
+
+        if (long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number))
+        {
+            return number != 0;
+        }
+
+        if (_trueFlagWords.Contains(s))
+        {
+            return true;
+        }
+
+        if (_falseFlagWords.Contains(s))
+        {
+            return false;
+        }
+
+        throw new FormatException($"Cannot interpret '{s}' as a boolean catalog flag.");
+    }
 
     internal static int? Number(object? value) => value is null ? null : Convert.ToInt32(value, CultureInfo.InvariantCulture);
 }
