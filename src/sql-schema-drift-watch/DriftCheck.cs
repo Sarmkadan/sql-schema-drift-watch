@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -25,15 +26,33 @@ public static class DriftCheck
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
         var expected = ModelSchemaReader.Read(context);
+        cancellationToken.ThrowIfCancellationRequested();
+
         var reader = DatabaseSchemaReaders.For(expected.Dialect);
-        var actual = await reader.ReadAsync(connection ?? context.Database.GetDbConnection(), cancellationToken).ConfigureAwait(false);
+        var conn = connection ?? context.Database.GetDbConnection();
+        // Only a connection this run opened is closed again; a connection the caller already had open is left as it was.
+        var wasClosed = conn.State == ConnectionState.Closed;
+        try
+        {
+            var actual = await reader.ReadAsync(conn, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
 
-        var items = new List<DriftItem>(CreateComparer(context).Compare(expected, actual));
-        items.AddRange(CheckSnapshot(context));
+            var items = new List<DriftItem>(CreateComparer(context).Compare(expected, actual));
+            items.AddRange(CheckSnapshot(context));
+            cancellationToken.ThrowIfCancellationRequested();
 
-        var (reported, ignored) = (ignoreRules ?? IgnoreRules.Empty).Apply(items);
-        return new DriftCheckResult(expected.Dialect, reported, ignored);
+            var (reported, ignored) = (ignoreRules ?? IgnoreRules.Empty).Apply(items);
+            return new DriftCheckResult(expected.Dialect, reported, ignored);
+        }
+        finally
+        {
+            if (wasClosed && conn.State != ConnectionState.Closed)
+            {
+                await conn.CloseAsync().ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>
