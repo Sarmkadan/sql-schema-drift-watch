@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 namespace SqlSchemaDriftWatch.Tests;
 
 public sealed class AdoptMigrationWriterTests : IDisposable
@@ -40,6 +42,44 @@ public sealed class AdoptMigrationWriterTests : IDisposable
 
         Assert.Contains("namespace Shop.Data.Migrations", File.ReadAllText(result.MigrationFile), StringComparison.Ordinal);
         Assert.Contains("no drift items", File.ReadAllText(result.MigrationFile), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Shop; class X {}")]
+    [InlineData("a..b")]
+    [InlineData("1abc")]
+    [InlineData("class")]
+    [InlineData(" ")]
+    public void Write_RejectsInvalidNamespace(string ns)
+    {
+        using var db = ShopDatabase.Create();
+
+        Assert.Throws<ArgumentException>(() => AdoptMigrationWriter.Write(db.Context, "AdoptNs", _dir, [], ns));
+
+        Assert.True(!Directory.Exists(_dir) || Directory.GetFileSystemEntries(_dir).Length == 0);
+    }
+
+    [Theory]
+    [InlineData("Shop.Data.Migrations")]
+    [InlineData("_a.B1")]
+    public void Write_AcceptsNestedNamespace(string ns)
+    {
+        using var db = ShopDatabase.Create();
+
+        var result = AdoptMigrationWriter.Write(db.Context, "AdoptNested", _dir, [], ns);
+
+        Assert.Contains($"namespace {ns}", File.ReadAllText(result.MigrationFile), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Write_ExistingSnapshotMissingFromOutputDir_Throws()
+    {
+        using var db = new AdoptGuardDb(new DbContextOptionsBuilder<AdoptGuardDb>().UseSqlite("Data Source=:memory:").Options);
+
+        var ex = Assert.Throws<InvalidOperationException>(() => AdoptMigrationWriter.Write(db, "AdoptGuard", _dir, []));
+
+        Assert.Contains("AdoptGuardDbModelSnapshot", ex.Message, StringComparison.Ordinal);
+        Assert.True(!Directory.Exists(_dir) || Directory.GetFileSystemEntries(_dir).Length == 0);
     }
 
     [Fact]

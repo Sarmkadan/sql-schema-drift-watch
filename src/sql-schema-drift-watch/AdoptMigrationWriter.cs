@@ -33,6 +33,18 @@ public static class AdoptMigrationWriter
         DriftKind.IndexDefinitionMismatch,
     };
 
+    // C# reserved keywords. A namespace segment equal to one of these does not compile.
+    private static readonly HashSet<string> _csharpKeywords = new(StringComparer.Ordinal)
+    {
+        "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const",
+        "continue", "decimal", "default", "delegate", "do", "double", "else", "enum", "event", "explicit", "extern",
+        "false", "finally", "fixed", "float", "for", "foreach", "goto", "if", "implicit", "in", "int", "interface",
+        "internal", "is", "lock", "long", "namespace", "new", "null", "object", "operator", "out", "override",
+        "params", "private", "protected", "public", "readonly", "ref", "return", "sbyte", "sealed", "short",
+        "sizeof", "stackalloc", "static", "string", "struct", "switch", "this", "throw", "true", "try", "typeof",
+        "uint", "ulong", "unchecked", "unsafe", "ushort", "using", "virtual", "void", "volatile", "while",
+    };
+
     /// <summary>
     /// Returns the items where the database lacks or differs from a model object, in input order. Such items
     /// block adoption: an empty <c>Up</c> would record the model as applied while the database does not have it.
@@ -51,6 +63,10 @@ public static class AdoptMigrationWriter
         ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
         ArgumentNullException.ThrowIfNull(adopted);
         ValidateMigrationName(context, migrationName);
+        if (migrationNamespace is not null)
+        {
+            ValidateNamespace(migrationNamespace);
+        }
 
         using var services = BuildDesignTimeServices(context);
         var generator = services.GetRequiredService<IMigrationsCodeGeneratorSelector>().Select("C#");
@@ -62,6 +78,17 @@ public static class AdoptMigrationWriter
         var ns = migrationNamespace ?? existingSnapshot?.Namespace ?? $"{contextType.Namespace}.Migrations".TrimStart('.');
         var snapshotName = existingSnapshot?.Name ?? $"{contextType.Name}ModelSnapshot";
         var snapshotNamespace = existingSnapshot?.Namespace ?? ns;
+        if (existingSnapshot is not null)
+        {
+            // Without this, the snapshot would be written next to the wrong folder as a duplicate type,
+            // while the real snapshot stays stale.
+            var expectedPath = Path.Combine(outputDirectory, snapshotName + generator.FileExtension);
+            if (!File.Exists(expectedPath))
+            {
+                throw new InvalidOperationException($"The model snapshot {snapshotName} exists in the application but {expectedPath} was not found; pass the project's Migrations folder as --output-dir.");
+            }
+        }
+
         var migrationId = idGenerator.GenerateId(migrationName);
 
         var migrationCode = generator.GenerateMigration(ns, migrationName, Array.Empty<MigrationOperation>(), Array.Empty<MigrationOperation>());
@@ -96,6 +123,19 @@ public static class AdoptMigrationWriter
         if (string.Equals(migrationName, context.GetType().Name, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("The migration name cannot be the same as the DbContext class name.");
+        }
+    }
+
+    private static void ValidateNamespace(string migrationNamespace)
+    {
+        foreach (var segment in migrationNamespace.Split('.'))
+        {
+            if (segment.Length == 0 || !IsCSharpIdentifier(segment) || _csharpKeywords.Contains(segment))
+            {
+                throw new ArgumentException(
+                    $"'{migrationNamespace}' is not a valid namespace: each dot-separated segment must be a C# identifier that is not a keyword.",
+                    nameof(migrationNamespace));
+            }
         }
     }
 

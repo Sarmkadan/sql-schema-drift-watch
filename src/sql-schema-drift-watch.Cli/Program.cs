@@ -69,7 +69,7 @@ public static class Program
 
             return DriftOutcome.UsageError;
         }
-        catch (Exception ex) when (ex is FormatException or InvalidOperationException or NotSupportedException or IOException or System.Data.Common.DbException)
+        catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException or NotSupportedException or IOException or System.Data.Common.DbException)
         {
             await Console.Error.WriteLineAsync($"schema-drift: {ex.Message}");
             return DriftOutcome.UsageError;
