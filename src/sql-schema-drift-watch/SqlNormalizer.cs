@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace SqlSchemaDriftWatch;
@@ -143,6 +144,15 @@ public static partial class SqlNormalizer
                 text = cast.Groups["inner"].Value.Trim();
             }
 
+            if (dialect == SqlDialect.SqlServer)
+            {
+                var convert = ConvertRegex().Match(text);
+                if (convert.Success)
+                {
+                    text = convert.Groups["inner"].Value.Trim();
+                }
+            }
+
             if (dialect == SqlDialect.SqlServer && text.StartsWith("N'", StringComparison.OrdinalIgnoreCase))
             {
                 text = text[1..];
@@ -155,7 +165,47 @@ public static partial class SqlNormalizer
             return null;
         }
 
-        return text.StartsWith('\'') ? text : WhitespaceRegex().Replace(text.ToLowerInvariant(), " ");
+        return NormalizeOutsideLiterals(text);
+    }
+
+    /// <summary>
+    /// Lower-cases and collapses whitespace outside single-quoted literals. A doubled quote toggles the literal state twice,
+    /// so it is copied through unchanged.
+    /// </summary>
+    private static string NormalizeOutsideLiterals(string text)
+    {
+        var builder = new StringBuilder(text.Length);
+        var inString = false;
+        var lastWasSpace = false;
+        foreach (var c in text)
+        {
+            if (c == '\'')
+            {
+                inString = !inString;
+                builder.Append(c);
+                lastWasSpace = false;
+            }
+            else if (inString)
+            {
+                builder.Append(c);
+            }
+            else if (char.IsWhiteSpace(c))
+            {
+                if (!lastWasSpace)
+                {
+                    builder.Append(' ');
+                }
+
+                lastWasSpace = true;
+            }
+            else
+            {
+                builder.Append(char.ToLowerInvariant(c));
+                lastWasSpace = false;
+            }
+        }
+
+        return builder.ToString();
     }
 
     private static string StripOuterParentheses(string text)
@@ -219,4 +269,7 @@ public static partial class SqlNormalizer
 
     [GeneratedRegex(@"^cast\((?<inner>.+)\s+as\s+[a-z0-9_ ]+(\([^)]*\))?\)$", RegexOptions.IgnoreCase)]
     private static partial Regex CastRegex();
+
+    [GeneratedRegex(@"^convert\(\[?[a-z0-9_ ]+\]?(\([^)]*\))?,(?<inner>[^,]+)\)$", RegexOptions.IgnoreCase)]
+    private static partial Regex ConvertRegex();
 }
